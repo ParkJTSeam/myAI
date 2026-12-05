@@ -39,7 +39,7 @@ HTML 파일은 이름 입력 시 ".html" 을 빼고 입력 (예: Index)
 // 독립형 스크립트라면 스프레드시트 ID를 넣으세요.
 const SPREADSHEET_ID = '';
 
-const APP_VERSION = '1.3.1';
+const APP_VERSION = '1.3.2';
 
 const SHEETS = {
   USERS:   { name: 'Users',   headers: ['이름', '가입일시', '최근접속'] },
@@ -1201,13 +1201,13 @@ function dateTime_(v) {
     -webkit-font-smoothing: none; font-smooth: never;
   }
 
-  /* 앱 크기: 세로 14.3 : 가로 9 고정 (화면 안에 들어가는 가장 큰 크기로, 가운데 정렬) */
+  /* 앱 크기: 세로 16 : 가로 10. 위아래 여백 없이 항상 화면 높이를 꽉 채움
+     - 화면이 16:10보다 넓으면(PC 등) → 정확히 16:10, 좌우만 여백
+     - 화면이 16:10보다 길쭉하면(일부 휴대폰) → 위아래 여백 대신 화면 전체를 채움 */
   #app {
-    width: min(100vw, calc(100vh * 9 / 14.3));
-    height: min(100vh, calc(100vw * 14.3 / 9));
-    width: min(100vw, calc(100dvh * 9 / 14.3));
-    height: min(100dvh, calc(100vw * 14.3 / 9));
-    aspect-ratio: 9 / 14.3;
+    height: 100vh; height: 100dvh;
+    width: min(100vw, calc(100vh * 10 / 16));
+    width: min(100vw, calc(100dvh * 10 / 16));
     flex-shrink: 0;
     position: relative; overflow: hidden;
     container-type: size;
@@ -1507,7 +1507,7 @@ function dateTime_(v) {
   .coupon.game.used { background: #c2c3c7; animation: none; }
   @keyframes legend-glow { 50% { background: #fff6d8; } }
   .intro { padding-top: .3em; }
-  .intro-ico { width: 26%; aspect-ratio: 1; margin: 0 auto .4em; position: relative; animation: shake .25s steps(2) infinite; }
+  .intro-ico { width: 26%; aspect-ratio: 1; margin: 0 auto .4em; position: relative; }
   .intro-ico .q { position: absolute; right: -18%; top: -18%; color: var(--red); font-size: 1.7em; font-family: 'Galmuri14','Galmuri11',monospace; }
   .intro-a { font-weight: bold; text-align: center; margin: .3em 0; }
   .intro-b { text-align: center; background: #fff6d8; padding: .6em; box-shadow: inset 0 0 0 2px #e2cf9a; line-height: 1.6; margin: .4em 0; }
@@ -2222,7 +2222,7 @@ var FruitGame = (function () {
   function setGameUrl(u) { if (u) { S.gameUrl = u; S.gameUrlAt = Date.now(); } }
   function gameWinFeatures() {
     var sh = (window.screen && screen.availHeight) || 800;
-    var h = Math.min(900, Math.max(480, sh - 80)), w = Math.round(h * 9 / 14.3);
+    var h = Math.min(900, Math.max(480, sh - 80)), w = Math.round(h * 10 / 16);
     return 'popup=yes,width=' + w + ',height=' + h;
   }
   function openGameWindow() {
@@ -2605,27 +2605,18 @@ var FruitGame = (function () {
       .catch(function () { if (gen === G.gen) showGameIntro(); });
   }
 
-  var INTROS = [
-    ['📜', '낡은 쪽지가 떨어져 있다...', '「{S}점... 그 너머에서 무언가가 떨어진다는 소문이 있다.<br>점수가 오를수록... 더 귀한 것이...」'],
-    ['🔮', '수정구슬이 희미하게 빛난다...', '「{S}점을 넘어서는 자에게<br>특별한 선물이 내려지리라...」'],
-    ['🐱', '길고양이가 다가와 속삭였다...', '「야옹... {S}점... 넘으면...<br>좋은 거... 나올지도... 냥...」'],
-    ['📻', '지지직... 수상한 무전이 들려온다...', '「...여기는 본부... {S}점 돌파 시...<br>보급품 투하 가능성 있음... 이상...」'],
-  ];
+  /** 게임 시작 팝업: 남은 플레이 횟수 + 시작 버튼 */
   function showGameIntro() {
     if (G.sid) return;
-    var t = INTROS[Math.floor(Math.random() * INTROS.length)];
-    var st = G.start.toLocaleString(), pl = P.plays, none = pl && pl.count <= 0;
+    var pl = P.plays, none = pl && pl.count <= 0;
     var hearts = ''; if (pl) for (var i = 0; i < pl.max; i++) hearts += '<i class="hp' + (i < pl.count ? ' on' : '') + '"></i>';
     openModal(
-      '<div class="intro"><div class="intro-ico"><span data-sprite="gift"></span><b class="q blink">?</b></div>' +
-      '<p class="intro-a">' + t[0] + ' ' + t[1] + '</p>' +
-      '<p class="intro-b">' + t[2].replace('{S}', st) + '</p>' +
-      '<p class="hint center">※ 반드시 나오는 건 아니에요. 운이 좋다면...?</p>' +
+      '<div class="intro"><div class="intro-ico"><span data-sprite="melon"></span></div>' +
+      '<p class="intro-a">도트 과일 합치기</p>' +
       (pl ? '<div class="intro-plays"><span class="hearts">' + hearts + '</span> 남은 플레이 <b>' + pl.count + '/' + pl.max + '</b><br><small id="m-plays-left"></small></div>' : '') +
       (none ? '<p class="hint center">플레이 횟수를 모두 썼어요. ' + (pl.recoverMin || 30) + '분마다 1회 충전 · 매일 0시 가득 충전 · <b>최고 기록</b>을 깨면 전부 회복!</p>' : '') +
       '</div>' +
-      '<div class="actions"><button class="btn btn-dark" data-action="game-info">?</button>' +
-      '<button class="btn btn-green" data-action="game-go"' + (none ? ' disabled' : '') + '>' + (none ? '충전 중...' : '도전한다! (♥1)') + '</button></div>',
+      '<div class="actions"><button class="btn btn-green" data-action="game-go"' + (none ? ' disabled' : '') + '>' + (none ? '충전 중...' : '▶ 시작 (♥1)') + '</button></div>',
       { cls: 'intro-box' });
     renderPlays();
   }

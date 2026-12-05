@@ -116,7 +116,7 @@
   function setGameUrl(u) { if (u) { S.gameUrl = u; S.gameUrlAt = Date.now(); } }
   function gameWinFeatures() {
     var sh = (window.screen && screen.availHeight) || 800;
-    var h = Math.min(900, Math.max(480, sh - 80)), w = Math.round(h * 9 / 14.3);
+    var h = Math.min(900, Math.max(480, sh - 80)), w = Math.round(h * 10 / 16);
     return 'popup=yes,width=' + w + ',height=' + h;
   }
   function openGameWindow() {
@@ -499,27 +499,18 @@
       .catch(function () { if (gen === G.gen) showGameIntro(); });
   }
 
-  var INTROS = [
-    ['📜', '낡은 쪽지가 떨어져 있다...', '「{S}점... 그 너머에서 무언가가 떨어진다는 소문이 있다.<br>점수가 오를수록... 더 귀한 것이...」'],
-    ['🔮', '수정구슬이 희미하게 빛난다...', '「{S}점을 넘어서는 자에게<br>특별한 선물이 내려지리라...」'],
-    ['🐱', '길고양이가 다가와 속삭였다...', '「야옹... {S}점... 넘으면...<br>좋은 거... 나올지도... 냥...」'],
-    ['📻', '지지직... 수상한 무전이 들려온다...', '「...여기는 본부... {S}점 돌파 시...<br>보급품 투하 가능성 있음... 이상...」'],
-  ];
+  /** 게임 시작 팝업: 남은 플레이 횟수 + 시작 버튼 */
   function showGameIntro() {
     if (G.sid) return;
-    var t = INTROS[Math.floor(Math.random() * INTROS.length)];
-    var st = G.start.toLocaleString(), pl = P.plays, none = pl && pl.count <= 0;
+    var pl = P.plays, none = pl && pl.count <= 0;
     var hearts = ''; if (pl) for (var i = 0; i < pl.max; i++) hearts += '<i class="hp' + (i < pl.count ? ' on' : '') + '"></i>';
     openModal(
-      '<div class="intro"><div class="intro-ico"><span data-sprite="gift"></span><b class="q blink">?</b></div>' +
-      '<p class="intro-a">' + t[0] + ' ' + t[1] + '</p>' +
-      '<p class="intro-b">' + t[2].replace('{S}', st) + '</p>' +
-      '<p class="hint center">※ 반드시 나오는 건 아니에요. 운이 좋다면...?</p>' +
+      '<div class="intro"><div class="intro-ico"><span data-sprite="melon"></span></div>' +
+      '<p class="intro-a">도트 과일 합치기</p>' +
       (pl ? '<div class="intro-plays"><span class="hearts">' + hearts + '</span> 남은 플레이 <b>' + pl.count + '/' + pl.max + '</b><br><small id="m-plays-left"></small></div>' : '') +
       (none ? '<p class="hint center">플레이 횟수를 모두 썼어요. ' + (pl.recoverMin || 30) + '분마다 1회 충전 · 매일 0시 가득 충전 · <b>최고 기록</b>을 깨면 전부 회복!</p>' : '') +
       '</div>' +
-      '<div class="actions"><button class="btn btn-dark" data-action="game-info">?</button>' +
-      '<button class="btn btn-green" data-action="game-go"' + (none ? ' disabled' : '') + '>' + (none ? '충전 중...' : '도전한다! (♥1)') + '</button></div>',
+      '<div class="actions"><button class="btn btn-green" data-action="game-go"' + (none ? ' disabled' : '') + '>' + (none ? '충전 중...' : '▶ 시작 (♥1)') + '</button></div>',
       { cls: 'intro-box' });
     renderPlays();
   }

@@ -26,13 +26,13 @@
     -webkit-font-smoothing: none; font-smooth: never;
   }
 
-  /* 앱 크기: 세로 14.3 : 가로 9 고정 (화면 안에 들어가는 가장 큰 크기로, 가운데 정렬) */
+  /* 앱 크기: 세로 16 : 가로 10. 위아래 여백 없이 항상 화면 높이를 꽉 채움
+     - 화면이 16:10보다 넓으면(PC 등) → 정확히 16:10, 좌우만 여백
+     - 화면이 16:10보다 길쭉하면(일부 휴대폰) → 위아래 여백 대신 화면 전체를 채움 */
   #app {
-    width: min(100vw, calc(100vh * 9 / 14.3));
-    height: min(100vh, calc(100vw * 14.3 / 9));
-    width: min(100vw, calc(100dvh * 9 / 14.3));
-    height: min(100dvh, calc(100vw * 14.3 / 9));
-    aspect-ratio: 9 / 14.3;
+    height: 100vh; height: 100dvh;
+    width: min(100vw, calc(100vh * 10 / 16));
+    width: min(100vw, calc(100dvh * 10 / 16));
     flex-shrink: 0;
     position: relative; overflow: hidden;
     container-type: size;
@@ -332,7 +332,7 @@
   .coupon.game.used { background: #c2c3c7; animation: none; }
   @keyframes legend-glow { 50% { background: #fff6d8; } }
   .intro { padding-top: .3em; }
-  .intro-ico { width: 26%; aspect-ratio: 1; margin: 0 auto .4em; position: relative; animation: shake .25s steps(2) infinite; }
+  .intro-ico { width: 26%; aspect-ratio: 1; margin: 0 auto .4em; position: relative; }
   .intro-ico .q { position: absolute; right: -18%; top: -18%; color: var(--red); font-size: 1.7em; font-family: 'Galmuri14','Galmuri11',monospace; }
   .intro-a { font-weight: bold; text-align: center; margin: .3em 0; }
   .intro-b { text-align: center; background: #fff6d8; padding: .6em; box-shadow: inset 0 0 0 2px #e2cf9a; line-height: 1.6; margin: .4em 0; }

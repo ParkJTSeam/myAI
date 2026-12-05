@@ -1,4 +1,4 @@
-# 도트 운동 도장판 (Google Apps Script 웹앱) · v1.3.1
+# 도트 운동 도장판 (Google Apps Script 웹앱) · v1.3.2
 
 변경 기록: [CHANGELOG.md](CHANGELOG.md)
 
