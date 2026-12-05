@@ -2,6 +2,8 @@
 (function () {
   var S = { name: null, ym: null, data: null, admin: null, threshold: 300, today: null, gameReady: false };
   var $ = function (id) { return document.getElementById(id); };
+  var GAME_VIEW = document.body.getAttribute('data-view') === 'game'; // 게임 전용 새 창
+  if (GAME_VIEW) document.body.classList.add('view-game');
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
   var store = {
     get: function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
@@ -75,6 +77,7 @@
     if (!name) return toast('이름을 입력하세요.');
     call('userLogin', name).then(function (data) {
       S.name = data.name; store.set('dot_user', data.name);
+      setGameUrl(data.gameUrl);
       enterUser(data);
     });
   };
@@ -105,8 +108,40 @@
   function enterUser(data) {
     $('u-name').textContent = data.name;
     show('scr-user');
-    userPane('pane-cal');
     applyMonth(data);
+    userPane(GAME_VIEW ? 'pane-game' : 'pane-cal');
+  }
+
+  /* ── 미니게임 새 창 ── */
+  function setGameUrl(u) { if (u) { S.gameUrl = u; S.gameUrlAt = Date.now(); } }
+  function gameWinFeatures() {
+    var sh = (window.screen && screen.availHeight) || 800;
+    var h = Math.min(900, Math.max(480, sh - 80)), w = Math.round(h * 9 / 14.3);
+    return 'popup=yes,width=' + w + ',height=' + h;
+  }
+  function openGameWindow() {
+    var fresh = S.gameUrl && Date.now() - (S.gameUrlAt || 0) < 5 * 3600 * 1000;
+    var w;
+    try { w = window.open(fresh ? S.gameUrl : '', 'dotgame', gameWinFeatures()); } catch (e) { w = null; }
+    if (!w) return showGameLink();
+    try { w.focus(); } catch (e) {}
+    $('l-msg').innerHTML = '🎮 게임 창이 열렸어요! 안 보이면 다른 창/탭을 확인하세요.';
+    if (!fresh) quiet('getGameUrl', S.name).then(function (r) { setGameUrl(r.url); try { w.location.href = r.url; } catch (e) { showGameLink(); } })
+      .catch(function () { try { w.close(); } catch (e) {} toast('게임 창을 열지 못했어요. 다시 시도하세요.'); });
+  }
+  /** 팝업이 차단됐을 때: 직접 누르는 링크 */
+  function showGameLink() {
+    var go = function () {
+      openModal('<h3>🍉 게임 창 열기</h3><p class="hint center">브라우저가 새 창을 막았어요.<br>아래 버튼을 눌러 열어주세요.</p>' +
+        '<div class="actions"><button class="btn btn-dark" data-action="close">닫기</button>' +
+        '<a class="btn btn-green" href="' + esc(S.gameUrl) + '" target="_blank" rel="noopener" data-action="close">게임 창 열기</a></div>');
+    };
+    if (S.gameUrl) go(); else quiet('getGameUrl', S.name).then(function (r) { setGameUrl(r.url); go(); });
+  }
+  function closeGameWindow() {
+    try { window.top.close(); } catch (e) {}
+    try { window.close(); } catch (e) {}
+    setTimeout(function () { toast('브라우저 탭(창)을 직접 닫아주세요.'); }, 400);
   }
 
   function applyMonth(data, opts) {
@@ -159,6 +194,13 @@
   setInterval(syncUser, 10000);
   document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') syncUser(); });
   window.addEventListener('focus', syncUser);
+  // 메인 창으로 돌아오면 게임 기록/횟수 새로고침 (게임 창에서 플레이한 결과 반영)
+  function refreshLauncher() {
+    if (GAME_VIEW || !S.name || !$('pane-game').classList.contains('active')) return;
+    refreshGameStatus().catch(function () {});
+  }
+  window.addEventListener('focus', refreshLauncher);
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') refreshLauncher(); });
 
   function loadMonth(ym) { return call('getUserMonth', S.name, ym).then(applyMonth); }
 
@@ -268,9 +310,10 @@
     $('nav-cp').textContent = have.length;
     $('nav-cp').classList.toggle('hidden', !have.length);
     $('cp-have').innerHTML = have.length ? have.map(function (c) { return couponHTML(c); }).join('') +
-      '<p class="hint">쿠폰 코드를 관리자에게 보여주면 사용 처리돼요.</p>'
+      '<p class="hint">쓰고 싶을 때 <b>[사용 요청]</b>을 누르면 관리자에게 요청이 가고, 쿠폰은 사용 내역으로 옮겨져요.</p>'
       : '<div class="empty">보유 중인 쿠폰이 없어요.<br>도장을 모아 [도장 교환]에서 바꿔보세요!</div>';
-    $('cp-used').innerHTML = used.length ? used.map(function (c) { return couponHTML(c); }).join('') : '<div class="empty">사용한 쿠폰이 없어요.</div>';
+    used.sort(function (a, b) { return a.usedAt < b.usedAt ? 1 : -1; });
+    $('cp-used').innerHTML = used.length ? used.map(function (c) { return couponHTML(c); }).join('') : '<div class="empty">사용 요청한 쿠폰이 없어요.</div>';
 
     var ws = d.wallets;
     if (!S.walletYm || !ws.some(function (w) { return w.ym === S.walletYm; })) S.walletYm = ws[0].ym;
@@ -298,7 +341,7 @@
       if (r.perfect) {
         var claimed = w.claimed.indexOf(r.id) >= 0;
         ok = w.perfect && !claimed; prog = Math.min(1, w.approved / w.days);
-        info = '만근 ' + w.approved + '/' + w.days + '일' + (claimed ? ' · 수령 완료' : '');
+        info = '만근 ' + w.approved + '/' + w.days + '일' + (claimed ? ' · 수령 완료' : ' · 받으면 남은 도장 모두 소모');
         if (claimed) label = '받음';
       } else {
         ok = w.balance >= r.cost; prog = Math.min(1, w.balance / r.cost);
@@ -323,7 +366,7 @@
     if (!r || !w) return;
     openModal('<h3>도장 교환</h3><div class="center"><div class="big-stamp" style="transform:none;width:30%">' + Sprites.get(r.icon) + '</div>' +
       '<p><b>' + esc(r.name) + '</b><br><small>' + esc(r.desc) + '</small></p>' +
-      (r.perfect ? '<p class="hint">' + (+w.ym.slice(5)) + '월 만근 보상이에요. 도장은 줄어들지 않아요.</p>'
+      (r.perfect ? '<p>' + (+w.ym.slice(5)) + '월 도장 <b>' + w.balance + '개 → 0개</b></p><p class="hint">만근 보상을 받으면 그달 남은 도장이 <b>모두 소모</b>돼서 더 이상 교환할 수 없어요. 다른 쿠폰을 먼저 교환하고 받아도 돼요.</p>'
         : '<p>' + (+w.ym.slice(5)) + '월 도장 <b>' + w.balance + '개 → ' + (w.balance - r.cost) + '개</b></p><p class="hint">교환한 도장은 사라지고, 남은 도장부터 다시 모아요.</p>') +
       '</div><div class="actions"><button class="btn btn-dark" data-action="close">취소</button>' +
       '<button class="btn btn-green" data-action="do-exchange" data-id="' + esc(id) + '">교환하기</button></div>');
@@ -338,31 +381,54 @@
       applyMonth(data);
       cpTab('have');
       openModal('<h3>🎉 쿠폰 발급 완료!</h3><div class="coupon-list">' +
-        couponHTML({ code: c.code, rewardName: c.rewardName, desc: c.desc, icon: c.icon, ym: c.ym, issuedAt: '방금', used: false }) + '</div>' +
-        (c.cost ? '<p class="hint">' + (+c.ym.slice(5)) + '월 남은 도장 ' + c.balanceAfter + '개</p>' : '') +
+        couponHTML({ code: c.code, rewardName: c.rewardName, desc: c.desc, icon: c.icon, ym: c.ym, issuedAt: '방금', used: false }, { preview: true }) + '</div>' +
+        (c.ym ? '<p class="hint">' + (+c.ym.slice(5)) + '월 남은 도장 ' + c.balanceAfter + '개</p>' : '') +
         '<div class="actions"><button class="btn btn-green" data-action="close">확인</button></div>');
     });
   }
 
-  function couponHTML(c, admin) {
+  function couponHTML(c, opts) {
+    opts = opts || {};
     var gk = GRADE_KEY[c.grade] || 'normal';
     return '<div class="coupon ' + (c.used ? 'used' : '') + (c.game ? ' game g-' + gk : '') + '">' +
       '<div class="c-ico">' + Sprites.get(c.icon || 'ticket') + '</div>' +
       '<div class="c-body">' +
         '<div class="c-top">' + (c.game ? '<span class="gb gb-' + gk + '">' + esc(c.grade) + '</span>' : '') +
-          '<span class="c-tag">' + (c.used ? '사용완료' : '사용가능') + '</span></div>' +
+          '<span class="c-tag">' + (c.used ? '요청완료' : '사용가능') + '</span></div>' +
         '<div class="c-code">' + esc(c.rewardName) + '</div>' +
-        '<div class="c-meta">' + (admin === true ? '<b>' + esc(c.name) + '</b> · ' : '') + esc(c.desc) + '</div>' +
+        '<div class="c-meta">' + esc(c.desc) + '</div>' +
         '<div class="c-meta">코드 <b>' + esc(c.code) + '</b></div>' +
-        '<div class="c-meta">' + (c.game ? '🎮 미니게임 보상 · ' : c.ym ? (+c.ym.slice(5)) + '월 도장 · ' : '') + '발급 ' + esc(c.issuedAt) + (c.used ? ' · 사용 ' + esc(c.usedAt) : '') + '</div>' +
-        (admin === true ? '<button class="btn btn-s c-btn ' + (c.used ? 'btn-dark' : 'btn-red') + '" data-action="use-coupon" data-code="' + esc(c.code) + '">' + (c.used ? '되돌리기' : '사용처리') + '</button>' : '') +
+        '<div class="c-meta">' + (c.game ? '🎮 미니게임 보상 · ' : c.ym ? (+c.ym.slice(5)) + '월 도장 · ' : '') + '발급 ' + esc(c.issuedAt) + (c.used ? ' · 사용 요청 ' + esc(c.usedAt) : '') + '</div>' +
+        (!c.used && !opts.preview ? '<button class="btn btn-s c-btn btn-red" data-action="req-coupon" data-code="' + esc(c.code) + '">사용 요청</button>' : '') +
       '</div></div>';
+  }
+
+  function askUseCoupon(code) {
+    var c = S.data.coupons.filter(function (x) { return x.code === code; })[0];
+    if (!c) return;
+    openModal('<h3>쿠폰 사용 요청</h3><div class="center"><div class="big-stamp" style="transform:none;width:26%">' + Sprites.get(c.icon || 'ticket') + '</div>' +
+      '<p><b>' + esc(c.rewardName) + '</b><br><small>' + esc(c.desc) + '</small></p>' +
+      '<p class="hint">요청하면 관리자에게 알려지고, 이 쿠폰은 <b>사용 내역</b>으로 옮겨져요. 되돌릴 수 없어요.</p></div>' +
+      '<div class="actions"><button class="btn btn-dark" data-action="close">취소</button>' +
+      '<button class="btn btn-red" data-action="do-req-coupon" data-code="' + esc(code) + '">사용 요청 보내기</button></div>');
+  }
+  function doUseCoupon(code) {
+    var keepYm = S.ym;
+    call('requestCouponUse', S.name, code).then(function (data) {
+      if (!data) return;
+      if (keepYm !== data.ym) { data.records = S.data.records; data.ym = keepYm; }
+      closeModal(); applyMonth(data); cpTab('used');
+      toast('📨 사용 요청을 보냈어요!');
+    });
   }
 
   function userPane(id) {
     document.querySelectorAll('#scr-user .pane').forEach(function (p) { p.classList.toggle('active', p.id === id); });
     document.querySelectorAll('.nav-btn').forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-pane') === id); });
-    if (id === 'pane-game') {
+    if (id === 'pane-game' && !GAME_VIEW) { // 메인 창: 실행기만 표시
+      refreshGameStatus().catch(function () {});
+      if (!S.gameUrl || Date.now() - (S.gameUrlAt || 0) > 4 * 3600 * 1000) quiet('getGameUrl', S.name).then(function (r) { setGameUrl(r.url); }).catch(function () {});
+    } else if (id === 'pane-game') {
       if (!S.gameReady) {
         S.gameReady = true;
         FruitGame.init({
@@ -398,9 +464,10 @@
     var pl = P.plays; if (!pl) return;
     var h = '';
     for (var i = 0; i < pl.max; i++) h += '<i class="hp' + (i < pl.count ? ' on' : '') + '"></i>';
-    $('g-hearts').innerHTML = h;
+    $('g-hearts').innerHTML = h; $('l-hearts').innerHTML = h;
     var left = playsLeftMs();
     $('g-ptime').textContent = pl.count >= pl.max ? 'FULL' : fmtLeft(left);
+    $('l-ptime').textContent = pl.count >= pl.max ? 'FULL' : '+1 ' + fmtLeft(left);
     var it = $('m-plays-left'); if (it) it.textContent = pl.count >= pl.max ? '' : '다음 충전까지 ' + fmtLeft(left);
   }
   function tickPlays() {
@@ -415,8 +482,8 @@
   function renderRecords(rk) {
     if (!rk) return;
     S.rank = rk;
-    $('g-today').textContent = rk.today.best ? rk.today.best.score : '-';
-    $('g-week').textContent = rk.week.best ? rk.week.best.score : '-';
+    $('g-today').textContent = $('l-today').textContent = rk.today.best ? rk.today.best.score : '-';
+    $('g-week').textContent = $('l-week').textContent = rk.week.best ? rk.week.best.score : '-';
     $('g-today').parentNode.title = rk.today.best ? '오늘 최고: ' + rk.today.best.name : '';
     $('g-week').parentNode.title = rk.week.best ? '주간 최고: ' + rk.week.best.name : '';
   }
@@ -547,8 +614,8 @@
           '<div class="fx-card"><span class="gb gb-' + key + '">' + esc(r.grade) + '</span>' +
             '<div class="fx-name">' + esc(r.rewardName) + '</div><div class="fx-desc">' + esc(r.desc) + '</div>' +
             '<div class="fx-code">' + esc(r.code) + '</div></div>' +
-          '<p class="hint center">쿠폰함에 저장됐어요!' + (r.remainingToday != null ? ' (오늘 남은 선물 ' + Math.max(0, r.remainingToday) + '개)' : '') + '</p>' +
-          '<div class="actions"><button class="btn btn-dark" data-action="goto-coupon">쿠폰함</button><button class="btn btn-green" data-action="close">계속하기</button></div>' +
+          '<p class="hint center">' + (GAME_VIEW ? '메인 화면 쿠폰함에 저장됐어요!' : '쿠폰함에 저장됐어요!') + (r.remainingToday != null ? ' (오늘 남은 선물 ' + Math.max(0, r.remainingToday) + '개)' : '') + '</p>' +
+          '<div class="actions">' + (GAME_VIEW ? '' : '<button class="btn btn-dark" data-action="goto-coupon">쿠폰함</button>') + '<button class="btn btn-green" data-action="close">계속하기</button></div>' +
         '</div>' +
       '</div>',
       { cls: 'fx-box', onClose: function () { refreshCoupons(); processDrops(); } });
@@ -567,12 +634,12 @@
       }).join('');
       var byGrade = ['노멀', '레어', '에픽', '레전드'].map(function (g) {
         return '<div class="ri"><span class="gb gb-' + GRADE_KEY[g] + '">' + g + '</span> ' +
-          info.rewards.filter(function (x) { return x.grade === g; }).map(function (x) { return esc(x.name); }).join(', ') + '</div>';
+          info.rewards.filter(function (x) { return x.grade === g; }).map(function (x) { return esc(x.name) + (x.pct != null ? ' <small>' + x.pct + '%</small>' : ''); }).join(', ') + '</div>';
       }).join('');
       openModal('<h3>🎁 비밀 보상 정보</h3>' +
         '<p class="hint">' + info.start.toLocaleString() + '점부터 ' + info.step.toLocaleString() + '점마다 한 번씩 추첨! 높을수록 확률과 등급이 올라가요.</p>' +
         '<div class="tbl-wrap"><table class="tbl tbl-s"><tr><th>점수</th><th>당첨</th><th>노멀</th><th>레어</th><th>에픽</th><th>레전드</th></tr>' + rows + '</table></div>' +
-        byGrade +
+        '<p class="hint">등급이 정해진 뒤 그 등급 안에서 보상을 골라요. (% = 등급 안 확률)</p>' + byGrade +
         (info.limit > 0 ? '<p class="hint">하루 최대 ' + info.limit + '개' + (info.remainingToday != null ? ' · 오늘 남은 선물 ' + info.remainingToday + '개' : '') + '</p>' : '') +
         '<div class="actions"><button class="btn btn-green" data-action="close">닫기</button></div>');
     };
@@ -621,6 +688,7 @@
       $('rec-count').textContent = '총 ' + res.total + '건' + (res.total > res.list.length ? ' (최근 ' + res.list.length + '건 표시)' : '') + ' · 기준 ' + res.threshold;
       $('rec-list').innerHTML = res.list.length ? res.list.map(function (r) {
         return '<div class="rec px-box">' +
+          '<label class="r-chk"><input type="checkbox" class="bulk-cb" data-date="' + r.date + '" data-name="' + esc(r.name) + '"></label>' +
           '<div class="r-st">' + (r.status === '대기' ? Sprites.get('hourglass') : stampHTML(r.status)) + '</div>' +
           '<div class="r-main"><div class="r-name">' + esc(r.name) + '</div>' +
           '<div class="r-date">' + fmtDate(r.date) + ' · ' + esc(r.status) + (r.admin ? ' (' + esc(r.admin) + ')' : '') + '</div>' +
@@ -631,6 +699,43 @@
           '<button class="btn btn-red" data-action="review" data-d="비승인" data-date="' + r.date + '" data-name="' + esc(r.name) + '"' + (r.status === '비승인' ? ' disabled' : '') + '>비승인</button>' +
           '</div></div>';
       }).join('') : '<div class="empty">조건에 맞는 기록이 없어요.</div>';
+      $('bulk-all').checked = false; bulkCount();
+    });
+  }
+
+  /* 체크박스 일괄 승인/비승인 */
+  function bulkChecked() { return Array.prototype.slice.call(document.querySelectorAll('.bulk-cb:checked')); }
+  function bulkCount() {
+    var n = bulkChecked().length, all = document.querySelectorAll('.bulk-cb').length;
+    $('bulk-n').textContent = n + '건 선택';
+    $('bulk-all').checked = all > 0 && n === all;
+    $('bulk-all').indeterminate = n > 0 && n < all;
+    document.querySelectorAll('[data-action="bulk-review"]').forEach(function (b) { b.disabled = !n; });
+    document.querySelectorAll('.bulk-cb').forEach(function (cb) { cb.closest('.rec').classList.toggle('sel', cb.checked); });
+  }
+  $('bulk-all').onchange = function () {
+    var on = $('bulk-all').checked;
+    document.querySelectorAll('.bulk-cb').forEach(function (cb) { cb.checked = on; });
+    bulkCount();
+  };
+  $('rec-list').addEventListener('change', function (e) { if (e.target.classList.contains('bulk-cb')) bulkCount(); });
+  function askBulk(decision) {
+    var items = bulkChecked().map(function (cb) { return { date: cb.getAttribute('data-date'), name: cb.getAttribute('data-name') }; });
+    if (!items.length) return toast('처리할 기록을 선택하세요.');
+    S.pendingBulk = { items: items, decision: decision };
+    var ok = decision === '승인';
+    openModal('<h3>일괄 ' + decision + '</h3><div class="center"><div class="big-stamp" style="width:30%">' + Sprites.get(ok ? 'stamp-pass' : 'stamp-fail') + '</div>' +
+      '<p>선택한 <b>' + items.length + '건</b>을 모두 <b>' + decision + '</b> 처리할까요?</p></div>' +
+      '<div class="actions"><button class="btn btn-dark" data-action="close">취소</button>' +
+      '<button class="btn ' + (ok ? 'btn-green' : 'btn-red') + '" data-action="bulk-go">' + decision + '</button></div>');
+  }
+  function doBulk() {
+    var pb = S.pendingBulk; S.pendingBulk = null; closeModal();
+    if (!pb) return;
+    call('adminReviewBulk', S.admin, pb.items, pb.decision).then(function (res) {
+      if (!res) return;
+      toast(pb.decision + ' ' + res.done + '건 완료' + (res.skipped ? ' · 이미 ' + pb.decision + ' ' + res.skipped + '건' : ''));
+      adminSearch();
     });
   }
 
@@ -641,8 +746,25 @@
     });
   }
 
+  /** 쿠폰 현황 (조회 전용): 사용자별 보유 개수 + 사용 요청 목록 */
   function renderAdminCoupons(res) {
-    $('acp-list').innerHTML = res.list.length ? res.list.map(function (c) { return couponHTML(c, true); }).join('') : '<div class="empty">발급된 쿠폰이 없어요.</div>';
+    var users = res.users.map(function (u) {
+      return '<div class="cu px-box"><div class="cu-head"><b class="cu-name">' + esc(u.name) + '</b>' +
+        '<span class="cu-n">🎟 보유 <b>' + u.have + '</b>장</span><span class="cu-u">사용 ' + u.used + '</span></div>' +
+        (u.items.length ? '<div class="cu-items">' + u.items.map(function (x) { return '<span class="cu-item">' + esc(x.name) + ' <b>×' + x.n + '</b></span>'; }).join('') + '</div>' : '') +
+        '</div>';
+    }).join('');
+    var reqs = res.requests.map(function (c) {
+      var isNew = c.usedAt.slice(0, 10) === res.today;
+      return '<div class="req' + (isNew ? ' new' : '') + '"><span class="req-t">' + esc(c.usedAt.slice(5)) + '</span>' +
+        '<b class="req-name">' + esc(c.name) + '</b><span class="req-rw">' + (c.game ? '<span class="gb gb-' + (GRADE_KEY[c.grade] || 'normal') + '">' + esc(c.grade) + '</span> ' : '') + esc(c.rewardName) + '</span>' +
+        (isNew ? '<i class="req-new">NEW</i>' : '') + '</div>';
+    }).join('');
+    $('acp-list').innerHTML =
+      '<h3 class="sec-title">👤 사용자별 보유 쿠폰</h3>' + (users || '<div class="empty">사용자가 없어요.</div>') +
+      '<h3 class="sec-title">📨 사용 요청 <small>(최근 100건 · 오늘 요청은 NEW)</small></h3>' +
+      (reqs ? '<div class="px-box req-list">' + reqs + '</div>' : '<div class="empty">사용 요청이 없어요.</div>') +
+      '<p class="hint">쿠폰 사용은 사용자가 직접 요청해요. 요청이 오면 약속한 보상을 챙겨주세요!</p>';
   }
 
   function renderAdminGames(res) {
@@ -667,7 +789,7 @@
       else if (a === 'prev-month') shiftMonth(-1);
       else if (a === 'next-month') shiftMonth(1);
       else if (a === 'input') openInput(el.getAttribute('data-date'));
-      else if (a === 'close') closeModal();
+      else if (a === 'close') { closeModal(); if (el.tagName === 'A') return; }
       else if (a === 'save') saveInput(el.getAttribute('data-date'));
       else if (a === 'quick') { var inp = $('m-val'); inp.value = Math.max(0, (Number(inp.value) || 0) + Number(el.getAttribute('data-n'))); judge(); }
       else if (a === 'game-restart') FruitGame.reset();
@@ -684,7 +806,12 @@
       else if (a === 'wallet-month') { S.walletYm = el.getAttribute('data-ym'); renderCoupons(); }
       else if (a === 'exchange') askExchange(el.getAttribute('data-id'));
       else if (a === 'do-exchange') doExchange(el.getAttribute('data-id'));
-      else if (a === 'use-coupon') call('adminUseCoupon', S.admin, el.getAttribute('data-code')).then(renderAdminCoupons);
+      else if (a === 'req-coupon') askUseCoupon(el.getAttribute('data-code'));
+      else if (a === 'do-req-coupon') doUseCoupon(el.getAttribute('data-code'));
+      else if (a === 'bulk-review') askBulk(el.getAttribute('data-d'));
+      else if (a === 'bulk-go') doBulk();
+      else if (a === 'open-game') openGameWindow();
+      else if (a === 'close-game') closeGameWindow();
       return;
     }
     var nav = e.target.closest('[data-pane]');
@@ -772,6 +899,19 @@
   Sprites.hydrate();
   var saved = store.get('dot_user');
   if (saved) $('in-user-name').value = saved;
+  if (GAME_VIEW) {
+    var tok = document.body.getAttribute('data-token') || new URLSearchParams(location.search).get('t') || '';
+    call('gameEnter', tok).then(function (data) {
+      if (!data) return;
+      S.name = data.name; setGameUrl(data.gameUrl);
+      enterUser(data);
+    });
+    // 입장 실패 시 안내
+    setTimeout(function () {
+      if (!S.name) $('scr-login').innerHTML = '<div class="px-box game-expired"><h2>🍉</h2><p>게임 창 입장 정보가 없어요.</p><p class="hint">메인 화면 [미니게임] 탭에서 <b>[게임 창 열기]</b>를 다시 눌러주세요.</p>' +
+        '<button class="btn btn-dark" data-action="close-game">창 닫기</button></div>';
+    }, 6000);
+  }
   quiet('getBootstrap').then(function (b) {
     S.threshold = b.threshold; S.today = b.today;
     $('boot-th').textContent = b.threshold;

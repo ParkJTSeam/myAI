@@ -7,7 +7,7 @@
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/galmuri@2.40.3/dist/galmuri.css">
   <?!= include('Style'); ?>
 </head>
-<body>
+<body class="view-<?= view ?>" data-view="<?= view ?>" data-token="<?= gameToken ?>">
   <div id="app">
     <div class="wrap">
 
@@ -46,6 +46,7 @@
             <button class="btn btn-s btn-green chip" data-action="goto-stamps" title="이번 달 보유 도장"><span class="chip-ico" data-sprite="stamp-pass"></span><b id="hdr-stamp">0</b></button>
             <button class="btn btn-s btn-yellow" data-action="goto-coupon" title="보유 쿠폰">🎟 <b id="hdr-cp">0</b></button>
             <button class="btn btn-s btn-dark" data-action="logout">나가기</button>
+            <button class="btn btn-s btn-red game-close" data-action="close-game">✕ 창 닫기</button>
           </div>
         </header>
 
@@ -76,7 +77,7 @@
             <div class="sub-tabs">
               <button class="stab active" data-cp-tab="have">🎟 보유 쿠폰 <b id="cp-have-n">0</b></button>
               <button class="stab" data-cp-tab="shop">⭐ 도장 교환</button>
-              <button class="stab" data-cp-tab="used">사용 완료</button>
+              <button class="stab" data-cp-tab="used">사용 내역</button>
             </div>
             <div class="cp-sec" id="cp-have"></div>
             <div class="cp-sec hidden" id="cp-shop">
@@ -89,6 +90,26 @@
 
           <!-- 게임 탭 -->
           <div class="pane" id="pane-game">
+            <!-- 메인 창: 게임은 새 창에서 실행 -->
+            <div class="game-launch" id="g-launch">
+              <div class="px-box launch-box">
+                <div class="launch-ico"><span data-sprite="melon"></span></div>
+                <h2 class="launch-title">도트 과일 합치기</h2>
+                <p class="hint center">게임은 <b>새 창</b>에서 화면 가득 크게 열려요!</p>
+                <div class="launch-stats">
+                  <div class="hud-cell"><small>남은 플레이</small><b><span class="hearts" id="l-hearts"></span></b><small id="l-ptime"></small></div>
+                  <div class="hud-cell rec-cell"><small>오늘 최고</small><b id="l-today">-</b></div>
+                  <div class="hud-cell rec-cell"><small>주간 최고</small><b id="l-week">-</b></div>
+                </div>
+                <button class="btn btn-green btn-big" data-action="open-game">🎮 게임 창 열기</button>
+                <div class="launch-sub">
+                  <button class="btn btn-s btn-dark" data-action="game-rank">🏆 순위</button>
+                  <button class="btn btn-s btn-yellow" data-action="game-info">🎁 보상 정보</button>
+                </div>
+                <p class="hint center" id="l-msg">게임에서 받은 선물은 이 화면 쿠폰함에 바로 들어와요.</p>
+              </div>
+            </div>
+            <div class="game-play">
             <div class="game-hud">
               <div class="hud-cell"><small>SCORE</small><b id="g-score">0</b></div>
               <div class="hud-cell"><small>NEXT</small><canvas id="g-next" width="24" height="24"></canvas></div>
@@ -114,6 +135,7 @@
               </div>
             </div>
             <div class="evo" id="g-evo"></div>
+            </div>
           </div>
         </div>
 
@@ -133,7 +155,7 @@
         <div class="tabs">
           <button class="tab active" data-admin-tab="rec">승인 관리</button>
           <button class="tab" data-admin-tab="grant">도장 부여</button>
-          <button class="tab" data-admin-tab="cp">쿠폰</button>
+          <button class="tab" data-admin-tab="cp">쿠폰 현황</button>
           <button class="tab" data-admin-tab="game">게임 기록</button>
         </div>
         <div class="content">
@@ -148,6 +170,12 @@
               <input id="f-date" type="date">
               <input id="f-name" placeholder="이름 검색">
               <button class="btn btn-s btn-blue" data-action="admin-search">조회</button>
+            </div>
+            <div class="bulk-bar px-box" id="bulk-bar">
+              <label class="chk"><input type="checkbox" id="bulk-all"> 전체 선택</label>
+              <span class="bulk-n" id="bulk-n">0건 선택</span>
+              <button class="btn btn-s btn-green" data-action="bulk-review" data-d="승인" disabled>✔ 일괄 승인</button>
+              <button class="btn btn-s btn-red" data-action="bulk-review" data-d="비승인" disabled>✕ 일괄 비승인</button>
             </div>
             <p class="hint" id="rec-count"></p>
             <div id="rec-list" class="rec-list"></div>
@@ -180,7 +208,7 @@
             </form>
             <div id="g-result"></div>
           </div>
-          <div class="pane" id="apane-cp"><div id="acp-list" class="coupon-list"></div></div>
+          <div class="pane" id="apane-cp"><div id="acp-list"></div></div>
           <div class="pane" id="apane-game"><div id="ag-list"></div></div>
         </div>
       </section>

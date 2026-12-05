@@ -410,4 +410,58 @@
   .intro-plays .hearts { font-size: 1.3em; margin-right: .3em; }
   .intro-plays small { color: var(--muted); }
   .rec-fx .fx-grade { font-size: 2em; }
+
+  /* ───── v1.3.0 ───── */
+  /* 메인 창의 게임 탭 = 실행기 */
+  .game-play { display: none; flex: 1; min-height: 0; flex-direction: column; gap: .3em; }
+  .view-game .game-play { display: flex; }
+  .view-game .game-launch { display: none; }
+  .game-launch { flex: 1; display: flex; align-items: center; justify-content: center; }
+  .launch-box { width: calc(100% - 1.2em); padding: 1em .8em; display: flex; flex-direction: column; align-items: center; gap: .5em; text-align: center; }
+  .launch-ico { width: 30%; aspect-ratio: 1; animation: bob 1.4s steps(2) infinite; }
+  @keyframes bob { 50% { transform: translateY(-6%); } }
+  .launch-title { margin: 0; font-family: 'Galmuri14','Galmuri11',monospace; font-size: 1.3em; font-weight: normal; }
+  .launch-stats { display: flex; gap: .3em; width: 100%; color: #fff; }
+  .launch-stats .hud-cell b { font-size: 1em; }
+  .launch-stats .hearts { display: inline-flex; gap: .15em; }
+  .btn-big { font-size: 1.15em; padding: .6em 1.2em; width: 100%; }
+  .launch-sub { display: flex; gap: .4em; }
+  a.btn { text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }
+
+  /* 게임 전용 새 창: 창 전체를 게임으로 채움 */
+  .game-close { display: none; }
+  .view-game .game-close { display: inline-block; }
+  .view-game .top-actions > :not(.game-close) { display: none; }
+  .view-game .bottom-nav { display: none; }
+  .view-game #app { width: 100vw; height: 100vh; height: 100dvh; aspect-ratio: auto; }
+  .view-game .wrap { font-size: clamp(11px, min(3.9cqw, 2.3cqh), 22px); }
+  .view-game #pane-game { padding-bottom: .2em; }
+  .view-game #scr-login .login-hero ~ * { display: none; }
+  .view-game #scr-login .sub::after { content: ' · 게임 창 준비 중...'; }
+  .view-game #scr-login .game-expired { display: block; padding: 1.2em; text-align: center; margin: auto 1em; }
+
+  /* 승인 관리: 체크박스 일괄 처리 */
+  .bulk-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .3em .5em; padding: .4em .5em; }
+  .bulk-bar .chk { display: inline-flex; align-items: center; gap: .3em; margin: 0; }
+  .bulk-bar .bulk-n { flex: 1; font-size: .8em; color: var(--muted); }
+  .bulk-bar .btn { margin: 0; }
+  .r-chk { display: flex; align-items: center; padding: .2em; cursor: pointer; flex-shrink: 0; }
+  .r-chk input, .bulk-bar input { width: 1.25em; height: 1.25em; accent-color: var(--green-d); margin: 0; }
+  .rec.sel { background: #fff6c8; }
+
+  /* 쿠폰 현황 (관리자) */
+  .cu { padding: .45em .6em; margin: .3em .4em; }
+  .cu-head { display: flex; align-items: baseline; gap: .5em; flex-wrap: wrap; }
+  .cu-name { flex: 1; min-width: 0; }
+  .cu-n b { color: var(--red); font-size: 1.1em; }
+  .cu-u { font-size: .75em; color: var(--muted); }
+  .cu-items { display: flex; flex-wrap: wrap; gap: .25em; margin-top: .3em; }
+  .cu-item { font-size: .72em; background: #f4f4f4; box-shadow: inset 0 0 0 1px #c2c3c7; padding: .1em .35em; }
+  .req-list { padding: .2em .4em; margin: .3em .4em; }
+  .req { display: flex; flex-wrap: wrap; align-items: center; gap: .1em .5em; padding: .35em 0; border-bottom: 1px dashed #c2c3c7; font-size: .85em; }
+  .req:last-child { border-bottom: 0; }
+  .req.new { background: #fff6c8; }
+  .req-t { color: var(--muted); font-size: .85em; }
+  .req-rw { flex: 1; min-width: 50%; }
+  .req-new { font-style: normal; font-size: .7em; color: #fff; background: var(--red); padding: 0 .3em; }
 </style>

@@ -65,10 +65,13 @@ var FruitGame = (function () {
     FRUITS.forEach(function (f, i) { sprites[i] = makeSprite(f, i); });
     var evo = document.getElementById('g-evo');
     evo.innerHTML = '';
+    var sz = FRUITS.map(function (f) { return Math.max(6, Math.round(f.r * 0.6)) * 2; });
+    var tot = sz.reduce(function (a, x) { return a + x; }, 0);
     FRUITS.forEach(function (f, i) {
       var c = document.createElement('canvas');
-      var s = Math.max(6, Math.round(f.r * 0.6)) * 2;
-      c.width = f.r * 2; c.height = f.r * 2; c.style.width = (s / 6.5) + 'em'; c.title = f.n;
+      c.width = f.r * 2; c.height = f.r * 2; c.title = f.n;
+      // 창 너비에 맞춰 항상 한 줄에 들어가도록 비율(%)로 크기 지정 (최대 기존 크기)
+      c.style.width = 'min(' + (sz[i] / 6.5) + 'em, ' + (sz[i] / tot * 96).toFixed(2) + '%)';
       c.getContext('2d').drawImage(sprites[i], 0, 0);
       evo.appendChild(c);
     });

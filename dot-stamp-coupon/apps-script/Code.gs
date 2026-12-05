@@ -19,7 +19,7 @@
 // 독립형 스크립트라면 스프레드시트 ID를 넣으세요.
 const SPREADSHEET_ID = '';
 
-const APP_VERSION = '1.2.1';
+const APP_VERSION = '1.3.0';
 
 const SHEETS = {
   USERS:   { name: 'Users',   headers: ['이름', '가입일시', '최근접속'] },
@@ -28,7 +28,7 @@ const SHEETS = {
   COUPONS: { name: 'Coupons', headers: ['쿠폰코드', '이름', '발급일시', '보상ID', '보상이름', '대상월', '소모도장', '사용여부', '사용일시', '등급'] },
   REWARDS: { name: 'Rewards', headers: ['보상ID', '보상이름', '설명', '필요도장', '아이콘'] },
   GAMES:   { name: 'Games',   headers: ['일시', '이름', '점수', '최고단계'] },
-  GAME_REWARDS: { name: 'GameRewards', headers: ['등급', '보상이름', '설명'] },
+  GAME_REWARDS: { name: 'GameRewards', headers: ['등급', '보상이름', '설명', '가중치'] },
   GAME_PLAYS: { name: 'GamePlays', headers: ['이름', '남은횟수', '회복기준(ms)', '날짜'] },
   CONFIG:  { name: 'Config',  headers: ['키', '값', '설명'] },
 };
@@ -50,21 +50,23 @@ const DEFAULT_CONFIG = [
 
 // 미니게임 점수 보상 (등급: 노멀 / 레어 / 에픽 / 레전드)
 const GRADES = ['노멀', '레어', '에픽', '레전드'];
+// 가중치: 같은 등급 안에서 뽑힐 비중 (커피 쿠폰은 다른 보상의 절반 → 노멀·레어 등급 안에서 20%)
 const DEFAULT_GAME_REWARDS = [
-  ['노멀', '커피 쿠폰 (1,500원)', '1,500원 이하 커피 1잔'],
-  ['노멀', '뽀뽀 1회권', '뽀뽀 1회'],
-  ['노멀', '심부름 1회권', '심부름 1회'],
-  ['레어', '커피 쿠폰 (5,000원)', '5,000원 이하 커피 1잔'],
-  ['레어', '빨래 1회권', '빨래 1회 대신 해주기'],
-  ['레어', '귀 후벼주기 1분권', '귀 청소 1분'],
-  ['에픽', '자동차 1회 이용권', '자동차 1회 이용'],
-  ['에픽', '귀 후벼주기 3분권', '귀 청소 3분'],
-  ['에픽', '안마 3분권', '안마 3분'],
-  ['레전드', '근처 여행 1회권', '근처로 여행 1회'],
-  ['레전드', '안마 5분권', '안마 5분'],
+  ['노멀', '커피 쿠폰 (1,500원)', '1,500원 이하 커피 1잔', 1],
+  ['노멀', '뽀뽀 1회권', '뽀뽀 1회', 2],
+  ['노멀', '심부름 1회권', '심부름 1회', 2],
+  ['레어', '커피 쿠폰 (5,000원)', '5,000원 이하 커피 1잔', 1],
+  ['레어', '빨래 1회권', '빨래 1회 대신 해주기', 2],
+  ['레어', '귀 후벼주기 1분권', '귀 청소 1분', 2],
+  ['에픽', '자동차 1회 이용권', '자동차 1회 이용', 2],
+  ['에픽', '귀 후벼주기 3분권', '귀 청소 3분', 2],
+  ['에픽', '안마 3분권', '안마 3분', 2],
+  ['레전드', '근처 여행 1회권', '근처로 여행 1회', 2],
+  ['레전드', '안마 5분권', '안마 5분', 2],
 ];
+function defaultRewardWeight_(name) { return String(name).indexOf('커피') >= 0 ? 1 : 2; }
 
-// 필요도장: 숫자 = 그달 도장 N개 소모 / '만근' = 그달 모든 날짜 승인 시 (도장 소모 없음, 월 1회)
+// 필요도장: 숫자 = 그달 도장 N개 소모 / '만근' = 그달 모든 날짜 승인 시 (월 1회, 받으면 그달 남은 도장 모두 소모 → 0개)
 const DEFAULT_REWARDS = [
   ['AMERICANO', '아메리카노', '1,500원 이하 아메리카노 1잔', 7, 'coffee'],
   ['MEAL', '식사 1회', '15,000원 이하 식사 1회', 14, 'meal'],
@@ -76,13 +78,17 @@ const STATUS = { PENDING: '대기', APPROVED: '승인', REJECTED: '비승인' };
 
 /* ───────────────────────── 웹앱 진입 ───────────────────────── */
 
-function doGet() {
+function doGet(e) {
   ensureSheets_();
+  const p = (e && e.parameter) || {};
+  const game = p.view === 'game';
   const tpl = HtmlService.createTemplateFromFile('Index');
   tpl.appTitle = config_().APP_TITLE;
   tpl.appVersion = APP_VERSION;
+  tpl.view = game ? 'game' : 'main';
+  tpl.gameToken = game ? String(p.t || '').replace(/[^\w-]/g, '') : '';
   return tpl.evaluate()
-    .setTitle(config_().APP_TITLE)
+    .setTitle(game ? '🍉 ' + config_().APP_TITLE + ' · 미니게임' : config_().APP_TITLE)
     .addMetaTag('viewport', 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
 }
@@ -115,7 +121,28 @@ function userLogin(name) {
     if (idx >= 0) sh.getRange(idx + 2, 3).setValue(now);
     else sh.appendRow([name, now, now]);
   });
-  return getUserMonth(name, today_().slice(0, 7));
+  const data = getUserMonth(name, today_().slice(0, 7));
+  data.gameUrl = getGameUrl(name).url;
+  return data;
+}
+
+/* ───────────────────────── 미니게임 새 창 ───────────────────────── */
+
+/** 게임 전용 창 주소 (6시간 동안 쓸 수 있는 입장권 포함) */
+function getGameUrl(name) {
+  name = cleanName_(name);
+  const t = Utilities.getUuid().replace(/-/g, '');
+  CacheService.getScriptCache().put('gt_' + t, name, 21600);
+  return { url: ScriptApp.getService().getUrl() + '?view=game&t=' + t };
+}
+
+/** 게임 창이 열릴 때: 입장권으로 사용자 확인 */
+function gameEnter(token) {
+  const name = CacheService.getScriptCache().get('gt_' + String(token || '').replace(/[^\w-]/g, ''));
+  if (!name) throw new Error('게임 창 입장 시간이 지났어요. 메인 화면에서 [게임 창 열기]를 다시 눌러주세요.');
+  const data = getUserMonth(name, today_().slice(0, 7));
+  data.gameUrl = getGameUrl(name).url;
+  return data;
 }
 
 function getUserMonth(name, ym) {
@@ -169,6 +196,7 @@ function exchangeReward(name, rewardId, ym) {
     if (reward.perfect) {
       if (!w.perfect) throw new Error('만근(그달 모든 날 승인)을 달성해야 받을 수 있어요.');
       if (w.claimed.indexOf(reward.id) >= 0) throw new Error('이번 달 만근 보상은 이미 받았어요.');
+      cost = w.balance; // 만근 보상을 받으면 그달 남은 도장은 모두 소모 (0개로 초기화)
     } else {
       cost = reward.cost;
       if (w.balance < cost) throw new Error('도장이 부족해요. (보유 ' + w.balance + ' / 필요 ' + cost + ')');
@@ -365,7 +393,7 @@ function rollGameDrop(name, sessionId, threshold, score) {
     const grade = pickGrade_(k);
     const pool = gameRewards_().filter(function (r) { return r.grade === grade; });
     const all = gameRewards_();
-    const reward = pool.length ? pool[Math.floor(Math.random() * pool.length)] : all[Math.floor(Math.random() * all.length)];
+    const reward = pickWeighted_(pool.length ? pool : all);
     const code = makeCouponCode_(cfg.COUPON_PREFIX);
     sheet_('COUPONS').appendRow([code, name, nowStr_(), 'GAME', reward.name, '게임', 0, '미사용', '', reward.grade]);
     bumpRev_(name);
@@ -388,6 +416,14 @@ function pickGrade_(k) {
   let x = Math.random() * total;
   for (let i = 0; i < GRADES.length; i++) { x -= w[GRADES[i]]; if (x < 0) return GRADES[i]; }
   return GRADES[0];
+}
+
+/** 같은 등급 안에서 가중치(커피 쿠폰은 낮게)로 보상 고르기 */
+function pickWeighted_(list) {
+  let total = 0; list.forEach(function (r) { total += r.weight; });
+  let x = Math.random() * total;
+  for (let i = 0; i < list.length; i++) { x -= list[i].weight; if (x < 0) return list[i]; }
+  return list[list.length - 1];
 }
 
 function gameDropsToday_(name) {
@@ -424,7 +460,15 @@ function gameRewards_() {
   if (!rows.length) rows = DEFAULT_GAME_REWARDS;
   gameRewardsCache_ = rows.map(function (r) {
     const g = String(r[0]).trim();
-    return { grade: GRADES.indexOf(g) >= 0 ? g : '노멀', name: String(r[1]).trim(), desc: String(r[2] || '') };
+    const w = Number(r[3]);
+    return { grade: GRADES.indexOf(g) >= 0 ? g : '노멀', name: String(r[1]).trim(), desc: String(r[2] || ''),
+      weight: String(r[3] === undefined ? '' : r[3]).trim() !== '' && isFinite(w) && w >= 0 ? w : defaultRewardWeight_(r[1]) };
+  });
+  // 등급 안에서의 확률(%) - 안내용
+  GRADES.forEach(function (g) {
+    const pool = gameRewardsCache_.filter(function (x) { return x.grade === g; });
+    let t = 0; pool.forEach(function (x) { t += x.weight; });
+    pool.forEach(function (x) { x.pct = t > 0 ? Math.round(x.weight / t * 1000) / 10 : 0; });
   });
   return gameRewardsCache_;
 }
@@ -474,6 +518,45 @@ function adminReview(auth, date, name, decision) {
     bumpRev_(name);
   });
   return { ok: true };
+}
+
+/** 체크한 기록 여러 개를 한 번에 승인/비승인. items: [{date, name}] */
+function adminReviewBulk(auth, items, decision) {
+  const admin = verifyAdmin_(auth);
+  if (decision !== STATUS.APPROVED && decision !== STATUS.REJECTED) throw new Error('잘못된 처리값입니다.');
+  items = (items || []).slice(0, 500);
+  if (!items.length) throw new Error('처리할 기록을 선택하세요.');
+  const want = {};
+  items.forEach(function (it) { want[String(it.date) + '|' + cleanName_(it.name)] = true; });
+  const res = { done: 0, skipped: 0 };
+  const names = {};
+  withLock_(function () {
+    const sh = sheet_('RECORDS');
+    const data = rows_('RECORDS');
+    const now = nowStr_();
+    // 연속된 행끼리 묶어서 한 번에 쓰기
+    const hits = [];
+    data.forEach(function (r, i) {
+      const n = String(r[1]).trim(), k = date_(r[0]) + '|' + n;
+      if (!want[k]) return;
+      delete want[k];
+      if (String(r[4]).trim() === decision) { res.skipped++; return; }
+      hits.push(i); names[n] = true; res.done++;
+    });
+    let i = 0;
+    while (i < hits.length) {
+      let j = i;
+      while (j + 1 < hits.length && hits[j + 1] === hits[j] + 1) j++;
+      const vals = [];
+      for (let k = i; k <= j; k++) vals.push([decision, admin, now]);
+      sh.getRange(hits[i] + 2, 5, vals.length, 3).setValues(vals);
+      i = j + 1;
+    }
+  });
+  res.missing = Object.keys(want).length;
+  Object.keys(names).forEach(bumpRev_);
+  res.ok = true;
+  return res;
 }
 
 /** 관리자가 원하는 날짜에 합격(승인) 도장을 직접 찍어줌. 기록이 없어도 가능, 수치는 선택 */
@@ -563,24 +646,41 @@ function adminListUsers(auth) {
   return rows_('USERS').map(function (r) { return String(r[0]).trim(); }).filter(String).sort();
 }
 
+/** 관리자 쿠폰 현황: 사용자별 보유 개수 + 사용자가 보낸 사용 요청 목록 (조회 전용) */
 function adminListCoupons(auth) {
   verifyAdmin_(auth);
-  const list = rows_('COUPONS').filter(function (r) { return r[0] !== ''; }).map(couponObj_).reverse();
-  return { list: list };
+  const list = rows_('COUPONS').filter(function (r) { return r[0] !== ''; }).map(couponObj_);
+  const by = {};
+  rows_('USERS').forEach(function (r) { const n = String(r[0]).trim(); if (n) by[n] = { name: n, have: 0, used: 0, items: {} }; });
+  list.forEach(function (c) {
+    const u = by[c.name] || (by[c.name] = { name: c.name, have: 0, used: 0, items: {} });
+    if (c.used) { u.used++; return; }
+    u.have++;
+    u.items[c.rewardName] = (u.items[c.rewardName] || 0) + 1;
+  });
+  const users = Object.keys(by).map(function (k) {
+    const u = by[k];
+    u.items = Object.keys(u.items).map(function (n) { return { name: n, n: u.items[n] }; }).sort(function (a, b) { return b.n - a.n; });
+    return u;
+  }).sort(function (a, b) { return b.have - a.have || a.name.localeCompare(b.name); });
+  const requests = list.filter(function (c) { return c.used; })
+    .sort(function (a, b) { return a.usedAt < b.usedAt ? 1 : -1; }).slice(0, 100);
+  return { users: users, requests: requests, today: today_() };
 }
 
-function adminUseCoupon(auth, code) {
-  verifyAdmin_(auth);
+/** 사용자가 보유 쿠폰의 사용을 요청 (요청 즉시 사용 처리 · 관리자는 목록에서 확인) */
+function requestCouponUse(name, code) {
+  name = cleanName_(name);
   withLock_(function () {
     const sh = sheet_('COUPONS');
     const data = rows_('COUPONS');
     const idx = data.findIndex(function (r) { return String(r[0]) === String(code); });
-    if (idx < 0) throw new Error('쿠폰을 찾을 수 없어요.');
-    const used = String(data[idx][7]).trim() === '사용';
-    bumpRev_(String(data[idx][1]).trim());
-    sh.getRange(idx + 2, 8, 1, 2).setValues([used ? ['미사용', ''] : ['사용', nowStr_()]]);
+    if (idx < 0 || String(data[idx][1]).trim() !== name) throw new Error('쿠폰을 찾을 수 없어요.');
+    if (String(data[idx][7]).trim() === '사용') throw new Error('이미 사용 요청한 쿠폰이에요.');
+    sh.getRange(idx + 2, 8, 1, 2).setValues([['사용', nowStr_()]]);
   });
-  return adminListCoupons(auth);
+  bumpRev_(name);
+  return getUserMonth(name, today_().slice(0, 7));
 }
 
 function adminListGames(auth) {
@@ -632,16 +732,19 @@ function wallet_(name, ym) {
     if (d.slice(0, 7) === ym) approvedDays[d] = true;
   });
   const approved = Object.keys(approvedDays).length;
-  let used = 0;
+  let used = 0, closed = false;
   const claimed = [];
+  const perfectIds = rewards_().filter(function (x) { return x.perfect; }).map(function (x) { return x.id; });
   rows_('COUPONS').forEach(function (r) {
     if (String(r[1]).trim() !== name || month_(r[5]) !== ym) return;
     used += Number(r[6]) || 0;
     claimed.push(String(r[3]));
+    if (perfectIds.indexOf(String(r[3])) >= 0) closed = true; // 만근 보상 수령 → 그달 도장 마감
   });
   const p = ym.split('-');
   const days = new Date(Number(p[0]), Number(p[1]), 0).getDate();
-  return { ym: ym, approved: approved, used: used, balance: Math.max(0, approved - used), days: days, perfect: approved >= days, claimed: claimed };
+  const balance = closed ? 0 : Math.max(0, approved - used);
+  return { ym: ym, approved: approved, used: approved - balance, balance: balance, days: days, perfect: approved >= days, claimed: claimed, closed: closed };
 }
 
 function userCoupons_(name) {
@@ -712,6 +815,13 @@ function ensureSheets_() {
     const sh = sheet_('CONFIG');
     sh.getRange(sh.getLastRow() + 1, 1, missing.length, 3).setValues(missing);
   }
+  // v1.3.0: GameRewards 가중치 열이 비어 있으면 기본값 채우기 (커피 1 / 나머지 2)
+  const gr = rows_('GAME_REWARDS');
+  if (gr.length && gr.some(function (r) { return String(r[1]).trim() !== '' && String(r[3]).trim() === ''; })) {
+    sheet_('GAME_REWARDS').getRange(2, 4, gr.length, 1).setValues(gr.map(function (r) {
+      return [String(r[3]).trim() !== '' || String(r[1]).trim() === '' ? r[3] : defaultRewardWeight_(r[1])];
+    }));
+  }
 }
 
 const sheetCache_ = {};
@@ -733,7 +843,7 @@ function sheet_(key) {
     if (key === 'CONFIG') sh.getRange(2, 1, DEFAULT_CONFIG.length, 3).setValues(DEFAULT_CONFIG);
     if (key === 'COUPONS') sh.getRange('F:F').setNumberFormat('@');
     if (key === 'GAME_PLAYS') sh.getRange('D:D').setNumberFormat('@');
-    if (key === 'GAME_REWARDS') sh.getRange(2, 1, DEFAULT_GAME_REWARDS.length, 3).setValues(DEFAULT_GAME_REWARDS);
+    if (key === 'GAME_REWARDS') sh.getRange(2, 1, DEFAULT_GAME_REWARDS.length, 4).setValues(DEFAULT_GAME_REWARDS);
     if (key === 'REWARDS') {
       sh.getRange('D:D').setNumberFormat('@');
       sh.getRange(2, 1, DEFAULT_REWARDS.length, 5).setValues(DEFAULT_REWARDS.map(function (r) { return r.map(String); }));
