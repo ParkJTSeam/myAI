@@ -433,6 +433,9 @@
   .view-game .game-close { display: inline-block; }
   .view-game .top-actions > :not(.game-close) { display: none; }
   .view-game .bottom-nav { display: none; }
+  /* v1.3.1: 게임 창은 상단 바(이름·창 닫기)와 횟수·선물·순위 줄을 없애고 그만큼 게임판을 크게 */
+  .view-game #scr-user > .topbar, .view-game .game-sub { display: none; }
+  .view-game #scr-user .content { padding-top: .3em; }
   .view-game #app { width: 100vw; height: 100vh; height: 100dvh; aspect-ratio: auto; }
   .view-game .wrap { font-size: clamp(11px, min(3.9cqw, 2.3cqh), 22px); }
   .view-game #pane-game { padding-bottom: .2em; }
