@@ -7,7 +7,7 @@
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/galmuri@2.40.3/dist/galmuri.css">
   <?!= include('Style'); ?>
 </head>
-<body class="view-<?= view ?>" data-view="<?= view ?>" data-token="<?= gameToken ?>">
+<body>
   <div id="app">
     <div class="wrap">
 
@@ -46,7 +46,6 @@
             <button class="btn btn-s btn-green chip" data-action="goto-stamps" title="이번 달 보유 도장"><span class="chip-ico" data-sprite="stamp-pass"></span><b id="hdr-stamp">0</b></button>
             <button class="btn btn-s btn-yellow" data-action="goto-coupon" title="보유 쿠폰">🎟 <b id="hdr-cp">0</b></button>
             <button class="btn btn-s btn-dark" data-action="logout">나가기</button>
-            <button class="btn btn-s btn-red game-close" data-action="close-game">✕ 창 닫기</button>
           </div>
         </header>
 
@@ -95,22 +94,23 @@
               <div class="px-box launch-box">
                 <div class="launch-ico"><span data-sprite="melon"></span></div>
                 <h2 class="launch-title">도트 과일 합치기</h2>
-                <p class="hint center">게임은 <b>새 창</b>에서 화면 가득 크게 열려요!</p>
+                <p class="hint center">시작하면 화면 가득 게임이 펼쳐져요!</p>
                 <div class="launch-stats">
                   <div class="hud-cell"><small>남은 플레이</small><b><span class="hearts" id="l-hearts"></span></b><small id="l-ptime"></small></div>
                   <div class="hud-cell rec-cell"><small>오늘 최고</small><b id="l-today">-</b></div>
                   <div class="hud-cell rec-cell"><small>주간 최고</small><b id="l-week">-</b></div>
                 </div>
-                <button class="btn btn-green btn-big" data-action="open-game">🎮 게임 창 열기</button>
+                <button class="btn btn-green btn-big" data-action="open-game" id="l-go">🎮 게임 시작</button>
                 <div class="launch-sub">
                   <button class="btn btn-s btn-dark" data-action="game-rank">🏆 순위</button>
                   <button class="btn btn-s btn-yellow" data-action="game-info">🎁 보상 정보</button>
                 </div>
-                <p class="hint center" id="l-msg">게임에서 받은 선물은 이 화면 쿠폰함에 바로 들어와요.</p>
+                <p class="hint center" id="l-msg">게임에서 받은 선물은 쿠폰함에 바로 들어와요.</p>
               </div>
             </div>
             <div class="game-play">
             <div class="game-hud">
+              <button class="hud-cell hud-exit" data-action="close-game" title="게임 나가기"><b>◀</b><small>나가기</small></button>
               <div class="hud-cell"><small>SCORE</small><b id="g-score">0</b></div>
               <div class="hud-cell"><small>NEXT</small><canvas id="g-next" width="24" height="24"></canvas></div>
               <div class="hud-cell rec-cell"><small>오늘 최고</small><b id="g-today">-</b></div>

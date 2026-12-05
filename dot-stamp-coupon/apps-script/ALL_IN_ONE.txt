@@ -39,7 +39,7 @@ HTML 파일은 이름 입력 시 ".html" 을 빼고 입력 (예: Index)
 // 독립형 스크립트라면 스프레드시트 ID를 넣으세요.
 const SPREADSHEET_ID = '';
 
-const APP_VERSION = '1.3.2';
+const APP_VERSION = '1.3.3';
 
 const SHEETS = {
   USERS:   { name: 'Users',   headers: ['이름', '가입일시', '최근접속'] },
@@ -98,17 +98,13 @@ const STATUS = { PENDING: '대기', APPROVED: '승인', REJECTED: '비승인' };
 
 /* ───────────────────────── 웹앱 진입 ───────────────────────── */
 
-function doGet(e) {
+function doGet() {
   ensureSheets_();
-  const p = (e && e.parameter) || {};
-  const game = p.view === 'game';
   const tpl = HtmlService.createTemplateFromFile('Index');
   tpl.appTitle = config_().APP_TITLE;
   tpl.appVersion = APP_VERSION;
-  tpl.view = game ? 'game' : 'main';
-  tpl.gameToken = game ? String(p.t || '').replace(/[^\w-]/g, '') : '';
   return tpl.evaluate()
-    .setTitle(game ? '🍉 ' + config_().APP_TITLE + ' · 미니게임' : config_().APP_TITLE)
+    .setTitle(config_().APP_TITLE)
     .addMetaTag('viewport', 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
 }
@@ -141,28 +137,7 @@ function userLogin(name) {
     if (idx >= 0) sh.getRange(idx + 2, 3).setValue(now);
     else sh.appendRow([name, now, now]);
   });
-  const data = getUserMonth(name, today_().slice(0, 7));
-  data.gameUrl = getGameUrl(name).url;
-  return data;
-}
-
-/* ───────────────────────── 미니게임 새 창 ───────────────────────── */
-
-/** 게임 전용 창 주소 (6시간 동안 쓸 수 있는 입장권 포함) */
-function getGameUrl(name) {
-  name = cleanName_(name);
-  const t = Utilities.getUuid().replace(/-/g, '');
-  CacheService.getScriptCache().put('gt_' + t, name, 21600);
-  return { url: ScriptApp.getService().getUrl() + '?view=game&t=' + t };
-}
-
-/** 게임 창이 열릴 때: 입장권으로 사용자 확인 */
-function gameEnter(token) {
-  const name = CacheService.getScriptCache().get('gt_' + String(token || '').replace(/[^\w-]/g, ''));
-  if (!name) throw new Error('게임 창 입장 시간이 지났어요. 메인 화면에서 [게임 창 열기]를 다시 눌러주세요.');
-  const data = getUserMonth(name, today_().slice(0, 7));
-  data.gameUrl = getGameUrl(name).url;
-  return data;
+  return getUserMonth(name, today_().slice(0, 7));
 }
 
 function getUserMonth(name, ym) {
@@ -947,7 +922,7 @@ function dateTime_(v) {
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/galmuri@2.40.3/dist/galmuri.css">
   <?!= include('Style'); ?>
 </head>
-<body class="view-<?= view ?>" data-view="<?= view ?>" data-token="<?= gameToken ?>">
+<body>
   <div id="app">
     <div class="wrap">
 
@@ -986,7 +961,6 @@ function dateTime_(v) {
             <button class="btn btn-s btn-green chip" data-action="goto-stamps" title="이번 달 보유 도장"><span class="chip-ico" data-sprite="stamp-pass"></span><b id="hdr-stamp">0</b></button>
             <button class="btn btn-s btn-yellow" data-action="goto-coupon" title="보유 쿠폰">🎟 <b id="hdr-cp">0</b></button>
             <button class="btn btn-s btn-dark" data-action="logout">나가기</button>
-            <button class="btn btn-s btn-red game-close" data-action="close-game">✕ 창 닫기</button>
           </div>
         </header>
 
@@ -1035,22 +1009,23 @@ function dateTime_(v) {
               <div class="px-box launch-box">
                 <div class="launch-ico"><span data-sprite="melon"></span></div>
                 <h2 class="launch-title">도트 과일 합치기</h2>
-                <p class="hint center">게임은 <b>새 창</b>에서 화면 가득 크게 열려요!</p>
+                <p class="hint center">시작하면 화면 가득 게임이 펼쳐져요!</p>
                 <div class="launch-stats">
                   <div class="hud-cell"><small>남은 플레이</small><b><span class="hearts" id="l-hearts"></span></b><small id="l-ptime"></small></div>
                   <div class="hud-cell rec-cell"><small>오늘 최고</small><b id="l-today">-</b></div>
                   <div class="hud-cell rec-cell"><small>주간 최고</small><b id="l-week">-</b></div>
                 </div>
-                <button class="btn btn-green btn-big" data-action="open-game">🎮 게임 창 열기</button>
+                <button class="btn btn-green btn-big" data-action="open-game" id="l-go">🎮 게임 시작</button>
                 <div class="launch-sub">
                   <button class="btn btn-s btn-dark" data-action="game-rank">🏆 순위</button>
                   <button class="btn btn-s btn-yellow" data-action="game-info">🎁 보상 정보</button>
                 </div>
-                <p class="hint center" id="l-msg">게임에서 받은 선물은 이 화면 쿠폰함에 바로 들어와요.</p>
+                <p class="hint center" id="l-msg">게임에서 받은 선물은 쿠폰함에 바로 들어와요.</p>
               </div>
             </div>
             <div class="game-play">
             <div class="game-hud">
+              <button class="hud-cell hud-exit" data-action="close-game" title="게임 나가기"><b>◀</b><small>나가기</small></button>
               <div class="hud-cell"><small>SCORE</small><b id="g-score">0</b></div>
               <div class="hud-cell"><small>NEXT</small><canvas id="g-next" width="24" height="24"></canvas></div>
               <div class="hud-cell rec-cell"><small>오늘 최고</small><b id="g-today">-</b></div>
@@ -1603,20 +1578,16 @@ function dateTime_(v) {
   .launch-sub { display: flex; gap: .4em; }
   a.btn { text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }
 
-  /* 게임 전용 새 창: 창 전체를 게임으로 채움 */
-  .game-close { display: none; }
-  .view-game .game-close { display: inline-block; }
-  .view-game .top-actions > :not(.game-close) { display: none; }
+  /* 게임 화면 모드 (같은 창): 상단 바·하단 메뉴를 숨기고 앱 전체를 게임으로 채움 */
   .view-game .bottom-nav { display: none; }
-  /* v1.3.1: 게임 창은 상단 바(이름·창 닫기)와 횟수·선물·순위 줄을 없애고 그만큼 게임판을 크게 */
+  /* 게임 화면은 상단 바(이름)와 횟수·선물·순위 줄을 없애고 그만큼 게임판을 크게 */
   .view-game #scr-user > .topbar, .view-game .game-sub { display: none; }
   .view-game #scr-user .content { padding-top: .3em; }
-  .view-game #app { width: 100vw; height: 100vh; height: 100dvh; aspect-ratio: auto; }
   .view-game .wrap { font-size: clamp(11px, min(3.9cqw, 2.3cqh), 22px); }
   .view-game #pane-game { padding-bottom: .2em; }
-  .view-game #scr-login .login-hero ~ * { display: none; }
-  .view-game #scr-login .sub::after { content: ' · 게임 창 준비 중...'; }
-  .view-game #scr-login .game-expired { display: block; padding: 1.2em; text-align: center; margin: auto 1em; }
+  .hud-exit { flex: 0 0 auto; border: 0; color: #fff; cursor: pointer; font: inherit; }
+  .hud-exit b { color: #ffcd75; }
+  .hud-exit:active { transform: translateY(1px); }
 
   /* 승인 관리: 체크박스 일괄 처리 */
   .bulk-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .3em .5em; padding: .4em .5em; }
@@ -2108,8 +2079,8 @@ var FruitGame = (function () {
 (function () {
   var S = { name: null, ym: null, data: null, admin: null, threshold: 300, today: null, gameReady: false };
   var $ = function (id) { return document.getElementById(id); };
-  var GAME_VIEW = document.body.getAttribute('data-view') === 'game'; // 게임 전용 새 창
-  if (GAME_VIEW) document.body.classList.add('view-game');
+  /** 게임 화면 모드: 같은 창 안에서 앱 전체를 게임 화면으로 바꿈 */
+  function inGame() { return document.body.classList.contains('view-game'); }
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
   var store = {
     get: function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
@@ -2183,7 +2154,6 @@ var FruitGame = (function () {
     if (!name) return toast('이름을 입력하세요.');
     call('userLogin', name).then(function (data) {
       S.name = data.name; store.set('dot_user', data.name);
-      setGameUrl(data.gameUrl);
       enterUser(data);
     });
   };
@@ -2202,7 +2172,7 @@ var FruitGame = (function () {
   };
 
   function logout() {
-    FruitGame.stop();
+    FruitGame.stop(); document.body.classList.remove('view-game');
     G.sid = null; G.gen = (G.gen || 0) + 1; G.queue = [];
     S.name = null; S.admin = null; S.data = null;
     $('toast').classList.add('hidden'); closeModal();
@@ -2215,39 +2185,39 @@ var FruitGame = (function () {
     $('u-name').textContent = data.name;
     show('scr-user');
     applyMonth(data);
-    userPane(GAME_VIEW ? 'pane-game' : 'pane-cal');
+    userPane('pane-cal');
   }
 
-  /* ── 미니게임 새 창 ── */
-  function setGameUrl(u) { if (u) { S.gameUrl = u; S.gameUrlAt = Date.now(); } }
-  function gameWinFeatures() {
-    var sh = (window.screen && screen.availHeight) || 800;
-    var h = Math.min(900, Math.max(480, sh - 80)), w = Math.round(h * 10 / 16);
-    return 'popup=yes,width=' + w + ',height=' + h;
+  /* ── 미니게임: 같은 창에서 게임 화면으로 전환 ── */
+  function enterGame() {
+    if (!S.name) return;
+    userPane('pane-game');
+    document.body.classList.add('view-game');
+    if (!S.gameReady) {
+      S.gameReady = true;
+      FruitGame.init({
+        onScore: onGameScore,
+        onReset: onGameReset,
+        onLockedTap: function () { showGameIntro(); },
+        onOver: onGameOver,
+      });
+      setInterval(tickPlays, 1000);
+    }
+    if (G.owner !== S.name) { G.owner = S.name; FruitGame.reset(); }
+    else if (!G.sid && !FruitGame.isOver()) showGameIntro();
+    FruitGame.start();
+    processDrops();
   }
-  function openGameWindow() {
-    var fresh = S.gameUrl && Date.now() - (S.gameUrlAt || 0) < 5 * 3600 * 1000;
-    var w;
-    try { w = window.open(fresh ? S.gameUrl : '', 'dotgame', gameWinFeatures()); } catch (e) { w = null; }
-    if (!w) return showGameLink();
-    try { w.focus(); } catch (e) {}
-    $('l-msg').innerHTML = '🎮 게임 창이 열렸어요! 안 보이면 다른 창/탭을 확인하세요.';
-    if (!fresh) quiet('getGameUrl', S.name).then(function (r) { setGameUrl(r.url); try { w.location.href = r.url; } catch (e) { showGameLink(); } })
-      .catch(function () { try { w.close(); } catch (e) {} toast('게임 창을 열지 못했어요. 다시 시도하세요.'); });
-  }
-  /** 팝업이 차단됐을 때: 직접 누르는 링크 */
-  function showGameLink() {
-    var go = function () {
-      openModal('<h3>🍉 게임 창 열기</h3><p class="hint center">브라우저가 새 창을 막았어요.<br>아래 버튼을 눌러 열어주세요.</p>' +
-        '<div class="actions"><button class="btn btn-dark" data-action="close">닫기</button>' +
-        '<a class="btn btn-green" href="' + esc(S.gameUrl) + '" target="_blank" rel="noopener" data-action="close">게임 창 열기</a></div>');
-    };
-    if (S.gameUrl) go(); else quiet('getGameUrl', S.name).then(function (r) { setGameUrl(r.url); go(); });
-  }
-  function closeGameWindow() {
-    try { window.top.close(); } catch (e) {}
-    try { window.close(); } catch (e) {}
-    setTimeout(function () { toast('브라우저 탭(창)을 직접 닫아주세요.'); }, 400);
+  /** 게임 화면 나가기: 진행 중인 판은 멈춰두고, 다시 들어오면 이어서 */
+  function exitGame() {
+    if (!inGame()) return;
+    closeModal();
+    if (S.gameReady) FruitGame.stop();
+    document.body.classList.remove('view-game');
+    refreshGameStatus().catch(function () {});
+    refreshCoupons();
+    $('l-msg').innerHTML = G.sid && !FruitGame.isOver() ? '⏸ 진행 중인 게임이 있어요. [이어서 하기]를 누르면 계속해요.' : '게임에서 받은 선물은 쿠폰함에 바로 들어와요.';
+    $('l-go').textContent = G.sid && !FruitGame.isOver() ? '▶ 이어서 하기' : '🎮 게임 시작';
   }
 
   function applyMonth(data, opts) {
@@ -2302,7 +2272,7 @@ var FruitGame = (function () {
   window.addEventListener('focus', syncUser);
   // 메인 창으로 돌아오면 게임 기록/횟수 새로고침 (게임 창에서 플레이한 결과 반영)
   function refreshLauncher() {
-    if (GAME_VIEW || !S.name || !$('pane-game').classList.contains('active')) return;
+    if (inGame() || !S.name || !$('pane-game').classList.contains('active')) return;
     refreshGameStatus().catch(function () {});
   }
   window.addEventListener('focus', refreshLauncher);
@@ -2531,24 +2501,8 @@ var FruitGame = (function () {
   function userPane(id) {
     document.querySelectorAll('#scr-user .pane').forEach(function (p) { p.classList.toggle('active', p.id === id); });
     document.querySelectorAll('.nav-btn').forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-pane') === id); });
-    if (id === 'pane-game' && !GAME_VIEW) { // 메인 창: 실행기만 표시
-      refreshGameStatus().catch(function () {});
-      if (!S.gameUrl || Date.now() - (S.gameUrlAt || 0) > 4 * 3600 * 1000) quiet('getGameUrl', S.name).then(function (r) { setGameUrl(r.url); }).catch(function () {});
-    } else if (id === 'pane-game') {
-      if (!S.gameReady) {
-        S.gameReady = true;
-        FruitGame.init({
-          onScore: onGameScore,
-          onReset: onGameReset,
-          onLockedTap: function () { showGameIntro(); },
-          onOver: onGameOver,
-        });
-        setInterval(tickPlays, 1000);
-      }
-      if (G.owner !== S.name) { G.owner = S.name; FruitGame.reset(); }
-      FruitGame.start();
-      processDrops();
-    } else if (S.gameReady) FruitGame.stop();
+    if (id === 'pane-game' && !inGame()) refreshGameStatus().catch(function () {}); // 게임 탭: 실행 화면
+    if (id !== 'pane-game') { document.body.classList.remove('view-game'); if (S.gameReady) FruitGame.stop(); }
   }
 
   /* ── 미니게임 점수 보상 ── */
@@ -2679,7 +2633,7 @@ var FruitGame = (function () {
 
   function processDrops() {
     if (G.rolling || !G.queue.length || !G.sid) return;
-    if (!$('pane-game').classList.contains('active') || !$('scr-user').classList.contains('active')) return; // 게임 화면으로 돌아오면 이어서 추첨
+    if (!inGame() || !$('scr-user').classList.contains('active')) return; // 게임 화면으로 돌아오면 이어서 추첨
     G.rolling = true;
     var th = G.queue.shift();
     quiet('rollGameDrop', S.name, G.sid, th, FruitGame.getScore()).then(function (r) {
@@ -2711,8 +2665,8 @@ var FruitGame = (function () {
           '<div class="fx-card"><span class="gb gb-' + key + '">' + esc(r.grade) + '</span>' +
             '<div class="fx-name">' + esc(r.rewardName) + '</div><div class="fx-desc">' + esc(r.desc) + '</div>' +
             '<div class="fx-code">' + esc(r.code) + '</div></div>' +
-          '<p class="hint center">' + (GAME_VIEW ? '메인 화면 쿠폰함에 저장됐어요!' : '쿠폰함에 저장됐어요!') + (r.remainingToday != null ? ' (오늘 남은 선물 ' + Math.max(0, r.remainingToday) + '개)' : '') + '</p>' +
-          '<div class="actions">' + (GAME_VIEW ? '' : '<button class="btn btn-dark" data-action="goto-coupon">쿠폰함</button>') + '<button class="btn btn-green" data-action="close">계속하기</button></div>' +
+          '<p class="hint center">쿠폰함에 저장됐어요!' + (r.remainingToday != null ? ' (오늘 남은 선물 ' + Math.max(0, r.remainingToday) + '개)' : '') + '</p>' +
+          '<div class="actions"><button class="btn btn-green" data-action="close">계속하기</button></div>' +
         '</div>' +
       '</div>',
       { cls: 'fx-box', onClose: function () { refreshCoupons(); processDrops(); } });
@@ -2907,8 +2861,8 @@ var FruitGame = (function () {
       else if (a === 'do-req-coupon') doUseCoupon(el.getAttribute('data-code'));
       else if (a === 'bulk-review') askBulk(el.getAttribute('data-d'));
       else if (a === 'bulk-go') doBulk();
-      else if (a === 'open-game') openGameWindow();
-      else if (a === 'close-game') closeGameWindow();
+      else if (a === 'open-game') enterGame();
+      else if (a === 'close-game') exitGame();
       return;
     }
     var nav = e.target.closest('[data-pane]');
@@ -2996,19 +2950,6 @@ var FruitGame = (function () {
   Sprites.hydrate();
   var saved = store.get('dot_user');
   if (saved) $('in-user-name').value = saved;
-  if (GAME_VIEW) {
-    var tok = document.body.getAttribute('data-token') || new URLSearchParams(location.search).get('t') || '';
-    call('gameEnter', tok).then(function (data) {
-      if (!data) return;
-      S.name = data.name; setGameUrl(data.gameUrl);
-      enterUser(data);
-    });
-    // 입장 실패 시 안내
-    setTimeout(function () {
-      if (!S.name) $('scr-login').innerHTML = '<div class="px-box game-expired"><h2>🍉</h2><p>게임 창 입장 정보가 없어요.</p><p class="hint">메인 화면 [미니게임] 탭에서 <b>[게임 창 열기]</b>를 다시 눌러주세요.</p>' +
-        '<button class="btn btn-dark" data-action="close-game">창 닫기</button></div>';
-    }, 6000);
-  }
   quiet('getBootstrap').then(function (b) {
     S.threshold = b.threshold; S.today = b.today;
     $('boot-th').textContent = b.threshold;

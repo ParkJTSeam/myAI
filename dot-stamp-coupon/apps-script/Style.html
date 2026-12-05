@@ -428,20 +428,16 @@
   .launch-sub { display: flex; gap: .4em; }
   a.btn { text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }
 
-  /* 게임 전용 새 창: 창 전체를 게임으로 채움 */
-  .game-close { display: none; }
-  .view-game .game-close { display: inline-block; }
-  .view-game .top-actions > :not(.game-close) { display: none; }
+  /* 게임 화면 모드 (같은 창): 상단 바·하단 메뉴를 숨기고 앱 전체를 게임으로 채움 */
   .view-game .bottom-nav { display: none; }
-  /* v1.3.1: 게임 창은 상단 바(이름·창 닫기)와 횟수·선물·순위 줄을 없애고 그만큼 게임판을 크게 */
+  /* 게임 화면은 상단 바(이름)와 횟수·선물·순위 줄을 없애고 그만큼 게임판을 크게 */
   .view-game #scr-user > .topbar, .view-game .game-sub { display: none; }
   .view-game #scr-user .content { padding-top: .3em; }
-  .view-game #app { width: 100vw; height: 100vh; height: 100dvh; aspect-ratio: auto; }
   .view-game .wrap { font-size: clamp(11px, min(3.9cqw, 2.3cqh), 22px); }
   .view-game #pane-game { padding-bottom: .2em; }
-  .view-game #scr-login .login-hero ~ * { display: none; }
-  .view-game #scr-login .sub::after { content: ' · 게임 창 준비 중...'; }
-  .view-game #scr-login .game-expired { display: block; padding: 1.2em; text-align: center; margin: auto 1em; }
+  .hud-exit { flex: 0 0 auto; border: 0; color: #fff; cursor: pointer; font: inherit; }
+  .hud-exit b { color: #ffcd75; }
+  .hud-exit:active { transform: translateY(1px); }
 
   /* 승인 관리: 체크박스 일괄 처리 */
   .bulk-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .3em .5em; padding: .4em .5em; }

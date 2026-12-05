@@ -19,7 +19,7 @@
 // 독립형 스크립트라면 스프레드시트 ID를 넣으세요.
 const SPREADSHEET_ID = '';
 
-const APP_VERSION = '1.3.2';
+const APP_VERSION = '1.3.3';
 
 const SHEETS = {
   USERS:   { name: 'Users',   headers: ['이름', '가입일시', '최근접속'] },
@@ -78,17 +78,13 @@ const STATUS = { PENDING: '대기', APPROVED: '승인', REJECTED: '비승인' };
 
 /* ───────────────────────── 웹앱 진입 ───────────────────────── */
 
-function doGet(e) {
+function doGet() {
   ensureSheets_();
-  const p = (e && e.parameter) || {};
-  const game = p.view === 'game';
   const tpl = HtmlService.createTemplateFromFile('Index');
   tpl.appTitle = config_().APP_TITLE;
   tpl.appVersion = APP_VERSION;
-  tpl.view = game ? 'game' : 'main';
-  tpl.gameToken = game ? String(p.t || '').replace(/[^\w-]/g, '') : '';
   return tpl.evaluate()
-    .setTitle(game ? '🍉 ' + config_().APP_TITLE + ' · 미니게임' : config_().APP_TITLE)
+    .setTitle(config_().APP_TITLE)
     .addMetaTag('viewport', 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
 }
@@ -121,28 +117,7 @@ function userLogin(name) {
     if (idx >= 0) sh.getRange(idx + 2, 3).setValue(now);
     else sh.appendRow([name, now, now]);
   });
-  const data = getUserMonth(name, today_().slice(0, 7));
-  data.gameUrl = getGameUrl(name).url;
-  return data;
-}
-
-/* ───────────────────────── 미니게임 새 창 ───────────────────────── */
-
-/** 게임 전용 창 주소 (6시간 동안 쓸 수 있는 입장권 포함) */
-function getGameUrl(name) {
-  name = cleanName_(name);
-  const t = Utilities.getUuid().replace(/-/g, '');
-  CacheService.getScriptCache().put('gt_' + t, name, 21600);
-  return { url: ScriptApp.getService().getUrl() + '?view=game&t=' + t };
-}
-
-/** 게임 창이 열릴 때: 입장권으로 사용자 확인 */
-function gameEnter(token) {
-  const name = CacheService.getScriptCache().get('gt_' + String(token || '').replace(/[^\w-]/g, ''));
-  if (!name) throw new Error('게임 창 입장 시간이 지났어요. 메인 화면에서 [게임 창 열기]를 다시 눌러주세요.');
-  const data = getUserMonth(name, today_().slice(0, 7));
-  data.gameUrl = getGameUrl(name).url;
-  return data;
+  return getUserMonth(name, today_().slice(0, 7));
 }
 
 function getUserMonth(name, ym) {
