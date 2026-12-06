@@ -39,7 +39,7 @@ HTML 파일은 이름 입력 시 ".html" 을 빼고 입력 (예: Index)
 // 독립형 스크립트라면 스프레드시트 ID를 넣으세요.
 const SPREADSHEET_ID = '';
 
-const APP_VERSION = '1.3.3';
+const APP_VERSION = '1.4.0';
 
 const SHEETS = {
   USERS:   { name: 'Users',   headers: ['이름', '가입일시', '최근접속'] },
@@ -166,6 +166,7 @@ function getUserMonth(name, ym) {
     rewards: rewards_(),
     wallets: walletMonths_().map(function (m) { return wallet_(name, m); }),
     coupons: userCoupons_(name),
+    gameRewards: gameRewards_(),
     rev: getRev_(name),
   };
 }
@@ -468,6 +469,51 @@ function gameRewards_() {
   return gameRewardsCache_;
 }
 
+/* ───────────────────────── 티켓 합성 ───────────────────────── */
+
+/**
+ * 같은 등급·같은 이름의 미니게임 티켓 3장 → 한 단계 위 등급 티켓 1장 (랜덤, 가중치 적용)
+ * 재료 티켓은 사용여부 '합성'으로 바뀜. 레전드는 합성할 수 없음
+ */
+function synthesizeTickets(name, grade, rewardName) {
+  name = cleanName_(name);
+  grade = String(grade || ''); rewardName = String(rewardName || '');
+  const gi = GRADES.indexOf(grade);
+  if (gi < 0) throw new Error('잘못된 등급이에요.');
+  if (gi >= GRADES.length - 1) throw new Error('레전드 티켓은 더 이상 합성할 수 없어요.');
+  const next = GRADES[gi + 1];
+  const pool = gameRewards_().filter(function (r) { return r.grade === next; });
+  if (!pool.length) throw new Error(next + ' 등급 보상이 없어요. (GameRewards 시트 확인)');
+  let res;
+  withLock_(function () {
+    const sh = sheet_('COUPONS');
+    const data = rows_('COUPONS');
+    const picked = [];
+    data.forEach(function (r, i) {
+      if (picked.length >= 3) return;
+      if (String(r[1]).trim() !== name || !isGameCoupon_(r)) return;
+      if (String(r[7]).trim() !== '미사용') return;
+      if (String(r[9] || '노멀').trim() !== grade || String(r[4]).trim() !== rewardName) return;
+      picked.push(i);
+    });
+    if (picked.length < 3) throw new Error('같은 티켓이 3장 필요해요. (보유 ' + picked.length + '장)');
+    const now = nowStr_();
+    picked.forEach(function (i) { sh.getRange(i + 2, 8, 1, 2).setValues([['합성', now]]); });
+    const reward = pickWeighted_(pool);
+    const code = makeCouponCode_(config_().COUPON_PREFIX);
+    sh.appendRow([code, name, now, 'MERGE', reward.name, '합성', 0, '미사용', '', next]);
+    res = { grade: next, fromGrade: grade, from: rewardName, rewardName: reward.name, desc: reward.desc, code: code,
+      materials: picked.map(function (i) { return String(data[i][0]); }) };
+  });
+  bumpRev_(name);
+  const data = getUserMonth(name, today_().slice(0, 7));
+  data.synth = res;
+  return data;
+}
+
+/** 미니게임 보상 / 합성으로 만든 티켓인지 */
+function isGameCoupon_(r) { const id = String(r[3]); return id === 'GAME' || id === 'MERGE'; }
+
 /* ───────────────────────── 관리자 ───────────────────────── */
 
 function adminLogin(auth) {
@@ -649,6 +695,7 @@ function adminListCoupons(auth) {
   rows_('USERS').forEach(function (r) { const n = String(r[0]).trim(); if (n) by[n] = { name: n, have: 0, used: 0, items: {} }; });
   list.forEach(function (c) {
     const u = by[c.name] || (by[c.name] = { name: c.name, have: 0, used: 0, items: {} });
+    if (c.merged) return; // 합성 재료로 쓴 티켓은 제외
     if (c.used) { u.used++; return; }
     u.have++;
     u.items[c.rewardName] = (u.items[c.rewardName] || 0) + 1;
@@ -672,6 +719,7 @@ function requestCouponUse(name, code) {
     const idx = data.findIndex(function (r) { return String(r[0]) === String(code); });
     if (idx < 0 || String(data[idx][1]).trim() !== name) throw new Error('쿠폰을 찾을 수 없어요.');
     if (String(data[idx][7]).trim() === '사용') throw new Error('이미 사용 요청한 쿠폰이에요.');
+    if (String(data[idx][7]).trim() === '합성') throw new Error('합성 재료로 쓴 티켓이에요.');
     sh.getRange(idx + 2, 8, 1, 2).setValues([['사용', nowStr_()]]);
   });
   bumpRev_(name);
@@ -747,15 +795,15 @@ function userCoupons_(name) {
 }
 
 function couponObj_(r) {
-  const isGame = String(r[3]) === 'GAME';
+  const isGame = isGameCoupon_(r);
   let rw;
   if (isGame) rw = gameRewards_().filter(function (x) { return x.name === String(r[4]); })[0] || {};
   else rw = rewards_().filter(function (x) { return x.id === String(r[3]); })[0] || {};
   return {
     code: String(r[0]), name: String(r[1]), issuedAt: dateTime_(r[2]), rewardId: String(r[3]), rewardName: String(r[4]),
     desc: rw.desc || '', icon: isGame ? 'gift' : (rw.icon || 'ticket'), ym: isGame ? '' : month_(r[5]), cost: Number(r[6]) || 0,
-    used: String(r[7]).trim() === '사용', usedAt: dateTime_(r[8]),
-    game: isGame, grade: isGame ? String(r[9] || '노멀') : '',
+    used: String(r[7]).trim() === '사용', merged: String(r[7]).trim() === '합성', usedAt: dateTime_(r[8]),
+    game: isGame, synth: String(r[3]) === 'MERGE', grade: isGame ? String(r[9] || '노멀') : '',
   };
 }
 
@@ -991,6 +1039,7 @@ function dateTime_(v) {
             <div class="sub-tabs">
               <button class="stab active" data-cp-tab="have">🎟 보유 쿠폰 <b id="cp-have-n">0</b></button>
               <button class="stab" data-cp-tab="shop">⭐ 도장 교환</button>
+              <button class="stab" data-cp-tab="synth">🔮 합성<i class="nav-badge hidden" id="cp-synth-n"></i></button>
               <button class="stab" data-cp-tab="used">사용 내역</button>
             </div>
             <div class="cp-sec" id="cp-have"></div>
@@ -999,6 +1048,7 @@ function dateTime_(v) {
               <div id="cp-rewards"></div>
               <p class="hint">※ 도장은 <b>달마다 따로</b> 모아요. 교환하면 쓴 만큼 사라지고 남은 도장부터 다시 모여요.<br>예) 14개 모아서 식사권 교환 → 이번 달 도장 0개부터 다시 시작</p>
             </div>
+            <div class="cp-sec hidden" id="cp-synth"></div>
             <div class="cp-sec hidden" id="cp-used"></div>
           </div>
 
@@ -1613,6 +1663,56 @@ function dateTime_(v) {
   .req-t { color: var(--muted); font-size: .85em; }
   .req-rw { flex: 1; min-width: 50%; }
   .req-new { font-style: normal; font-size: .7em; color: #fff; background: var(--red); padding: 0 .3em; }
+
+  /* ───── v1.4.0 티켓 합성 ───── */
+  .stab { position: relative; }
+  .stab .nav-badge { position: absolute; top: .15em; right: .3em; left: auto; }
+  .sx-info { padding: .5em .6em; font-size: .85em; }
+  .sx-info p { margin: .4em 0 0; }
+  .sx-ladder { display: flex; align-items: center; justify-content: center; gap: .3em; flex-wrap: wrap; }
+  .sx-ladder .gb { font-size: .85em; }
+  .sx-arrow { color: var(--muted); font-size: .7em; }
+  .sx-row { display: flex; align-items: center; gap: .5em; padding: .45em .5em; margin: .3em .4em; }
+  .sx-row.ok { animation: hot 1s steps(2) infinite; }
+  .sx-ico { width: 2.2em; height: 2.2em; flex-shrink: 0; }
+  .sx-body { flex: 1; min-width: 0; }
+  .sx-n { color: var(--red); font-weight: bold; }
+  .sx-dots { display: flex; align-items: center; gap: .25em; margin-top: .2em; }
+  .sx-dots small { color: var(--muted); font-size: .72em; margin-left: .3em; }
+  .sx-dot { width: .8em; height: .8em; background: #c2c3c7; display: inline-block; }
+  .sx-dot.on { background: var(--blue); box-shadow: inset 0 0 0 2px #29366f; }
+  .sx-row .btn { flex-shrink: 0; margin: 0; }
+  .sx-big-arrow { margin: .1em 0; color: var(--blue); animation: blink 1s steps(2) infinite; }
+  .sx-pool { display: flex; flex-wrap: wrap; justify-content: center; gap: .25em; margin: .3em 0; }
+  .sx-pool span { font-size: .78em; background: #f4f4f4; box-shadow: inset 0 0 0 1px #c2c3c7; padding: .1em .4em; }
+  .sx-pool small { color: var(--blue); }
+
+  /* 합성 연출: 티켓 3장이 모여서 빛 구슬 → 폭발과 함께 결과 공개 */
+  .sx .fx-phase1 { display: flex; flex-direction: column; align-items: center; }
+  .sx.open .fx-phase1 { display: none; }
+  .sx-stage { position: relative; width: 12em; height: 12em; }
+  .sx-t { position: absolute; left: 50%; top: 50%; width: 3.6em; height: 3.6em; margin: -1.8em 0 0 -1.8em; padding: .4em; box-sizing: border-box;
+    background: var(--panel); box-shadow: 0 0 0 3px var(--ink), 0 0 0 5px var(--tc, #d6d6dc);
+    animation: sx-gather 2.1s steps(14) var(--d) both; }
+  .sx-t.g-normal { --tc: #d6d6dc; } .sx-t.g-rare { --tc: #73eff7; } .sx-t.g-epic { --tc: #c58bff; } .sx-t.g-legend { --tc: #ffcd75; }
+  @keyframes sx-gather {
+    0% { transform: translate(var(--x), var(--y)) scale(.3); opacity: 0; }
+    15% { transform: translate(var(--x), var(--y)) scale(1); opacity: 1; }
+    40% { transform: translate(var(--x), var(--y)) rotate(-12deg); }
+    50% { transform: translate(var(--x), var(--y)) rotate(12deg); }
+    60% { transform: translate(var(--x), var(--y)) rotate(-8deg); }
+    100% { transform: translate(0, 0) rotate(540deg) scale(.15); opacity: 0; }
+  }
+  .sx-orb { position: absolute; left: 50%; top: 50%; width: 2em; height: 2em; margin: -1em 0 0 -1em; background: #fff; opacity: 0;
+    box-shadow: 0 0 0 4px var(--gc), 0 0 24px 10px var(--gc); transform: rotate(45deg);
+    animation: sx-orb-in .4s steps(4) 1.9s forwards, sx-pulse .5s steps(2) 2.3s infinite; }
+  @keyframes sx-orb-in { from { opacity: 0; transform: rotate(45deg) scale(.2); } to { opacity: 1; transform: rotate(45deg) scale(1.4); } }
+  @keyframes sx-pulse { 0% { transform: rotate(45deg) scale(1.4); } 100% { transform: rotate(135deg) scale(1.9); } }
+  .sx-msg { font-size: 1.2em; margin: .6em 0 .3em; }
+  .sx-bar { width: 10em; height: .7em; background: #222034; box-shadow: 0 0 0 2px #fff; }
+  .sx-bar i { display: block; height: 100%; width: 0; background: var(--gc); animation: sx-fill 2.6s steps(13) forwards; }
+  @keyframes sx-fill { to { width: 100%; } }
+  .sx.open .fx-card { animation: pop .35s steps(4) .15s both; }
 </style>
 #################### END OF Style.html ####################
 
@@ -2247,7 +2347,7 @@ var FruitGame = (function () {
       if (b.status === '승인') msgs.push('🎉 ' + fmtDate(k) + ' 합격 도장이 찍혔어요!');
       else if (b.status === '비승인') msgs.push(fmtDate(k) + ' 기록이 비승인됐어요.');
     });
-    var nc = d.coupons.filter(function (c) { return !c.used; }).length, oc = old.coupons.filter(function (c) { return !c.used; }).length;
+    var nc = d.coupons.filter(isHave).length, oc = old.coupons.filter(isHave).length;
     if (nc > oc) msgs.push('🎟 새 쿠폰이 도착했어요!');
     if (msgs.length) toast(msgs.length > 2 ? msgs[0] + ' 외 ' + (msgs.length - 1) + '건' : msgs.join(' / '));
   }
@@ -2379,8 +2479,8 @@ var FruitGame = (function () {
 
   function renderCoupons() {
     var d = S.data;
-    var have = d.coupons.filter(function (c) { return !c.used; });
-    var used = d.coupons.filter(function (c) { return c.used; });
+    var have = d.coupons.filter(isHave);
+    var used = d.coupons.filter(function (c) { return !isHave(c); });
     $('hdr-cp').textContent = have.length;
     $('cp-have-n').textContent = have.length;
     $('nav-cp').textContent = have.length;
@@ -2389,6 +2489,7 @@ var FruitGame = (function () {
       '<p class="hint">쓰고 싶을 때 <b>[사용 요청]</b>을 누르면 관리자에게 요청이 가고, 쿠폰은 사용 내역으로 옮겨져요.</p>'
       : '<div class="empty">보유 중인 쿠폰이 없어요.<br>도장을 모아 [도장 교환]에서 바꿔보세요!</div>';
     used.sort(function (a, b) { return a.usedAt < b.usedAt ? 1 : -1; });
+    renderSynth(have);
     $('cp-used').innerHTML = used.length ? used.map(function (c) { return couponHTML(c); }).join('') : '<div class="empty">사용 요청한 쿠폰이 없어요.</div>';
 
     var ws = d.wallets;
@@ -2433,7 +2534,7 @@ var FruitGame = (function () {
 
   function cpTab(t) {
     document.querySelectorAll('[data-cp-tab]').forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-cp-tab') === t); });
-    ['have', 'shop', 'used'].forEach(function (k) { $('cp-' + k).classList.toggle('hidden', k !== t); });
+    ['have', 'shop', 'synth', 'used'].forEach(function (k) { $('cp-' + k).classList.toggle('hidden', k !== t); });
   }
 
   function askExchange(id) {
@@ -2466,17 +2567,121 @@ var FruitGame = (function () {
   function couponHTML(c, opts) {
     opts = opts || {};
     var gk = GRADE_KEY[c.grade] || 'normal';
-    return '<div class="coupon ' + (c.used ? 'used' : '') + (c.game ? ' game g-' + gk : '') + '">' +
+    var done = c.used || c.merged;
+    return '<div class="coupon ' + (done ? 'used' : '') + (c.game ? ' game g-' + gk : '') + '">' +
       '<div class="c-ico">' + Sprites.get(c.icon || 'ticket') + '</div>' +
       '<div class="c-body">' +
         '<div class="c-top">' + (c.game ? '<span class="gb gb-' + gk + '">' + esc(c.grade) + '</span>' : '') +
-          '<span class="c-tag">' + (c.used ? '요청완료' : '사용가능') + '</span></div>' +
+          '<span class="c-tag">' + (c.merged ? '합성됨' : c.used ? '요청완료' : '사용가능') + '</span></div>' +
         '<div class="c-code">' + esc(c.rewardName) + '</div>' +
         '<div class="c-meta">' + esc(c.desc) + '</div>' +
         '<div class="c-meta">코드 <b>' + esc(c.code) + '</b></div>' +
-        '<div class="c-meta">' + (c.game ? '🎮 미니게임 보상 · ' : c.ym ? (+c.ym.slice(5)) + '월 도장 · ' : '') + '발급 ' + esc(c.issuedAt) + (c.used ? ' · 사용 요청 ' + esc(c.usedAt) : '') + '</div>' +
-        (!c.used && !opts.preview ? '<button class="btn btn-s c-btn btn-red" data-action="req-coupon" data-code="' + esc(c.code) + '">사용 요청</button>' : '') +
+        '<div class="c-meta">' + (c.synth ? '🔮 합성 보상 · ' : c.game ? '🎮 미니게임 보상 · ' : c.ym ? (+c.ym.slice(5)) + '월 도장 · ' : '') + '발급 ' + esc(c.issuedAt) + (c.merged ? ' · 합성 재료 ' + esc(c.usedAt) : c.used ? ' · 사용 요청 ' + esc(c.usedAt) : '') + '</div>' +
+        (!done && !opts.preview ? '<button class="btn btn-s c-btn btn-red" data-action="req-coupon" data-code="' + esc(c.code) + '">사용 요청</button>' : '') +
       '</div></div>';
+  }
+
+  function isHave(c) { return !c.used && !c.merged; }
+
+  /* ── 티켓 합성: 같은 등급·같은 티켓 3장 → 한 단계 위 등급 1장 ── */
+  var GRADES = ['노멀', '레어', '에픽', '레전드'];
+  var SX = { busy: false, MIN_MS: 2600 }; // 연출 최소 시간 (서버가 빨라도 이만큼은 보여줌)
+  function synthGroups(have) {
+    var m = {};
+    have.filter(function (c) { return c.game; }).forEach(function (c) {
+      var k = c.grade + '|' + c.rewardName;
+      (m[k] = m[k] || { grade: c.grade, name: c.rewardName, desc: c.desc, list: [] }).list.push(c);
+    });
+    return Object.keys(m).map(function (k) { return m[k]; }).sort(function (a, b) {
+      return GRADES.indexOf(a.grade) - GRADES.indexOf(b.grade) || b.list.length - a.list.length || a.name.localeCompare(b.name);
+    });
+  }
+  function nextPool(grade) {
+    var ng = GRADES[GRADES.indexOf(grade) + 1];
+    return (S.data.gameRewards || []).filter(function (r) { return r.grade === ng; });
+  }
+  function renderSynth(have) {
+    var groups = synthGroups(have), ready = groups.filter(function (g) { return g.list.length >= 3 && g.grade !== '레전드'; }).length;
+    $('cp-synth-n').textContent = ready; $('cp-synth-n').classList.toggle('hidden', !ready);
+    var ladder = GRADES.map(function (g) { return '<span class="gb gb-' + GRADE_KEY[g] + '">' + g + '</span>'; }).join('<b class="sx-arrow">▶</b>');
+    $('cp-synth').innerHTML =
+      '<div class="px-box sx-info"><div class="sx-ladder">' + ladder + '</div>' +
+      '<p>같은 등급의 <b>같은 티켓 3장</b>을 모으면 <b>한 단계 위 등급</b> 티켓 1장으로 합성! (보상은 랜덤)</p></div>' +
+      (groups.length ? groups.map(function (g) {
+        var n = g.list.length, top = g.grade === '레전드', ok = n >= 3 && !top, gk = GRADE_KEY[g.grade] || 'normal';
+        var dots = ''; for (var i = 0; i < 3; i++) dots += '<i class="sx-dot' + (i < Math.min(n, 3) ? ' on' : '') + '"></i>';
+        return '<div class="px-box sx-row g-' + gk + (ok ? ' ok' : '') + '">' +
+          '<div class="sx-ico">' + Sprites.get('gift') + '</div>' +
+          '<div class="sx-body"><div><span class="gb gb-' + gk + '">' + esc(g.grade) + '</span> <b>' + esc(g.name) + '</b> <span class="sx-n">×' + n + '</span></div>' +
+          '<div class="sx-dots">' + dots + (top ? '<small>최고 등급</small>' : '<small>' + (ok ? '합성 가능! → ' + GRADES[GRADES.indexOf(g.grade) + 1] : (3 - n) + '장 더 모으면 합성') + '</small>') + '</div></div>' +
+          '<button class="btn btn-s ' + (ok ? 'btn-blue' : 'btn-dark') + '" data-action="synth" data-grade="' + esc(g.grade) + '" data-name="' + esc(g.name) + '"' + (ok ? '' : ' disabled') + '>합성</button></div>';
+      }).join('') : '<div class="empty">미니게임 보상 티켓이 없어요.<br>게임에서 2,500점을 넘겨 티켓을 모아보세요!</div>') +
+      '<p class="hint">※ 미니게임·합성으로 받은 티켓만 합성할 수 있어요. 재료 티켓 3장은 사라지고 사용 내역에 "합성됨"으로 남아요.</p>';
+  }
+  function askSynth(grade, name) {
+    var g = synthGroups(S.data.coupons.filter(isHave)).filter(function (x) { return x.grade === grade && x.name === name; })[0];
+    if (!g || g.list.length < 3) return toast('같은 티켓이 3장 필요해요.');
+    var ng = GRADES[GRADES.indexOf(grade) + 1], pool = nextPool(grade);
+    S.pendingSynth = { grade: grade, name: name };
+    openModal('<h3>🔮 티켓 합성</h3><div class="center">' +
+      '<p><span class="gb gb-' + GRADE_KEY[grade] + '">' + esc(grade) + '</span> <b>' + esc(name) + '</b> ×3</p>' +
+      '<p class="sx-big-arrow">▼</p>' +
+      '<p><span class="gb gb-' + GRADE_KEY[ng] + '">' + esc(ng) + '</span> 티켓 <b>1장 (랜덤)</b></p>' +
+      (pool.length ? '<div class="sx-pool">' + pool.map(function (r) { return '<span>' + esc(r.name) + (r.pct != null ? ' <small>' + r.pct + '%</small>' : '') + '</span>'; }).join('') + '</div>' : '') +
+      '<p class="hint">재료 티켓 3장은 사라지고 되돌릴 수 없어요.</p></div>' +
+      '<div class="actions"><button class="btn btn-dark" data-action="close">취소</button>' +
+      '<button class="btn btn-blue" data-action="synth-go">합성하기</button></div>');
+  }
+  function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  function doSynth() {
+    var ps = S.pendingSynth; S.pendingSynth = null;
+    if (!ps || SX.busy) return;
+    SX.busy = true;
+    var ng = GRADES[GRADES.indexOf(ps.grade) + 1], key = GRADE_KEY[ng] || 'normal', fromKey = GRADE_KEY[ps.grade] || 'normal';
+    var pos = [['0', '-3.6em'], ['-3.2em', '2em'], ['3.2em', '2em']];
+    var tickets = pos.map(function (p, i) {
+      return '<div class="sx-t g-' + fromKey + '" style="--x:' + p[0] + ';--y:' + p[1] + ';--d:' + (i * 0.12).toFixed(2) + 's"><span data-sprite="gift"></span></div>';
+    }).join('');
+    var parts = '';
+    for (var i = 0; i < 28; i++) {
+      var ang = (i / 28) * Math.PI * 2, dist = 70 + Math.random() * 80;
+      parts += '<i style="--dx:' + Math.round(Math.cos(ang) * dist) + 'px;--dy:' + Math.round(Math.sin(ang) * dist) + 'px;--d:' + (Math.random() * .25).toFixed(2) + 's"></i>';
+    }
+    openModal('<div class="fx fx-' + key + ' sx" id="sx">' +
+      '<div class="fx-rays"></div><div class="fx-parts">' + parts + '</div>' +
+      '<div class="fx-phase1"><div class="sx-stage">' + tickets + '<div class="sx-orb"></div></div>' +
+        '<p class="sx-msg blink" id="sx-msg">합성 중...</p><div class="sx-bar"><i></i></div></div>' +
+      '<div class="fx-phase2" id="sx-result"></div></div>', { cls: 'fx-box' });
+    var slow = setTimeout(function () { var m = $('sx-msg'); if (m) m.textContent = '에너지를 모으는 중...'; }, SX.MIN_MS + 400);
+    var req = new Promise(function (resolve, reject) {
+      google.script.run.withSuccessHandler(resolve).withFailureHandler(reject).synthesizeTickets(S.name, ps.grade, ps.name);
+    });
+    // 서버 응답 + 최소 연출 시간을 모두 기다린 뒤 결과 공개 → 애니메이션이 끊기지 않음
+    Promise.all([req, wait(SX.MIN_MS)]).then(function (out) {
+      clearTimeout(slow);
+      var data = out[0], r = data.synth, keepYm = S.ym;
+      if (keepYm !== data.ym) { data.records = S.data.records; data.ym = keepYm; }
+      $('sx-result').innerHTML =
+        '<p class="fx-score">' + esc(ps.grade) + ' ' + esc(ps.name) + ' ×3 합성 성공!</p>' +
+        '<div class="fx-grade">' + GRADE_EN[r.grade] + '</div>' +
+        '<div class="fx-card"><span class="gb gb-' + key + '">' + esc(r.grade) + '</span>' +
+          '<div class="fx-name">' + esc(r.rewardName) + '</div><div class="fx-desc">' + esc(r.desc) + '</div>' +
+          '<div class="fx-code">' + esc(r.code) + '</div></div>' +
+        '<p class="hint center">보유 쿠폰에 들어갔어요!</p>' +
+        '<div class="actions sx-actions"><button class="btn btn-dark" data-action="synth-more" disabled>합성 계속</button><button class="btn btn-green" data-action="goto-coupon" disabled>보유 쿠폰</button></div>';
+      Sprites.hydrate($('sx-result'));
+      $('sx').classList.add('open');
+      applyMonth(data);
+      // 공개 연출이 끝난 뒤에 버튼 활성화
+      return wait(1100).then(function () {
+        SX.busy = false;
+        document.querySelectorAll('.sx-actions .btn').forEach(function (b) { b.disabled = false; });
+      });
+    }).catch(function (e) {
+      clearTimeout(slow); SX.busy = false;
+      openModal('<h3>합성 실패</h3><p>' + esc((e && e.message) || '네트워크를 확인하세요.') + '</p><div class="actions"><button class="btn btn-dark" data-action="close">닫기</button></div>');
+      refreshCoupons();
+    });
   }
 
   function askUseCoupon(code) {
@@ -2858,6 +3063,9 @@ var FruitGame = (function () {
       else if (a === 'exchange') askExchange(el.getAttribute('data-id'));
       else if (a === 'do-exchange') doExchange(el.getAttribute('data-id'));
       else if (a === 'req-coupon') askUseCoupon(el.getAttribute('data-code'));
+      else if (a === 'synth') askSynth(el.getAttribute('data-grade'), el.getAttribute('data-name'));
+      else if (a === 'synth-go') { closeModal(); doSynth(); }
+      else if (a === 'synth-more') { closeModal(); userPane('pane-coupon'); cpTab('synth'); }
       else if (a === 'do-req-coupon') doUseCoupon(el.getAttribute('data-code'));
       else if (a === 'bulk-review') askBulk(el.getAttribute('data-d'));
       else if (a === 'bulk-go') doBulk();
@@ -2871,7 +3079,7 @@ var FruitGame = (function () {
     if (ct) return cpTab(ct.getAttribute('data-cp-tab'));
     var at = e.target.closest('[data-admin-tab]');
     if (at) return adminTab(at.getAttribute('data-admin-tab'));
-    if (e.target.id === 'modal') closeModal();
+    if (e.target.id === 'modal' && !SX.busy) closeModal(); // 합성 연출 중에는 바깥을 눌러도 안 닫힘
   });
   var grantMode = 'day';
   function setGrantMode(m) {

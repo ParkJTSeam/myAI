@@ -19,7 +19,7 @@
 // 독립형 스크립트라면 스프레드시트 ID를 넣으세요.
 const SPREADSHEET_ID = '';
 
-const APP_VERSION = '1.3.3';
+const APP_VERSION = '1.4.0';
 
 const SHEETS = {
   USERS:   { name: 'Users',   headers: ['이름', '가입일시', '최근접속'] },
@@ -146,6 +146,7 @@ function getUserMonth(name, ym) {
     rewards: rewards_(),
     wallets: walletMonths_().map(function (m) { return wallet_(name, m); }),
     coupons: userCoupons_(name),
+    gameRewards: gameRewards_(),
     rev: getRev_(name),
   };
 }
@@ -448,6 +449,51 @@ function gameRewards_() {
   return gameRewardsCache_;
 }
 
+/* ───────────────────────── 티켓 합성 ───────────────────────── */
+
+/**
+ * 같은 등급·같은 이름의 미니게임 티켓 3장 → 한 단계 위 등급 티켓 1장 (랜덤, 가중치 적용)
+ * 재료 티켓은 사용여부 '합성'으로 바뀜. 레전드는 합성할 수 없음
+ */
+function synthesizeTickets(name, grade, rewardName) {
+  name = cleanName_(name);
+  grade = String(grade || ''); rewardName = String(rewardName || '');
+  const gi = GRADES.indexOf(grade);
+  if (gi < 0) throw new Error('잘못된 등급이에요.');
+  if (gi >= GRADES.length - 1) throw new Error('레전드 티켓은 더 이상 합성할 수 없어요.');
+  const next = GRADES[gi + 1];
+  const pool = gameRewards_().filter(function (r) { return r.grade === next; });
+  if (!pool.length) throw new Error(next + ' 등급 보상이 없어요. (GameRewards 시트 확인)');
+  let res;
+  withLock_(function () {
+    const sh = sheet_('COUPONS');
+    const data = rows_('COUPONS');
+    const picked = [];
+    data.forEach(function (r, i) {
+      if (picked.length >= 3) return;
+      if (String(r[1]).trim() !== name || !isGameCoupon_(r)) return;
+      if (String(r[7]).trim() !== '미사용') return;
+      if (String(r[9] || '노멀').trim() !== grade || String(r[4]).trim() !== rewardName) return;
+      picked.push(i);
+    });
+    if (picked.length < 3) throw new Error('같은 티켓이 3장 필요해요. (보유 ' + picked.length + '장)');
+    const now = nowStr_();
+    picked.forEach(function (i) { sh.getRange(i + 2, 8, 1, 2).setValues([['합성', now]]); });
+    const reward = pickWeighted_(pool);
+    const code = makeCouponCode_(config_().COUPON_PREFIX);
+    sh.appendRow([code, name, now, 'MERGE', reward.name, '합성', 0, '미사용', '', next]);
+    res = { grade: next, fromGrade: grade, from: rewardName, rewardName: reward.name, desc: reward.desc, code: code,
+      materials: picked.map(function (i) { return String(data[i][0]); }) };
+  });
+  bumpRev_(name);
+  const data = getUserMonth(name, today_().slice(0, 7));
+  data.synth = res;
+  return data;
+}
+
+/** 미니게임 보상 / 합성으로 만든 티켓인지 */
+function isGameCoupon_(r) { const id = String(r[3]); return id === 'GAME' || id === 'MERGE'; }
+
 /* ───────────────────────── 관리자 ───────────────────────── */
 
 function adminLogin(auth) {
@@ -629,6 +675,7 @@ function adminListCoupons(auth) {
   rows_('USERS').forEach(function (r) { const n = String(r[0]).trim(); if (n) by[n] = { name: n, have: 0, used: 0, items: {} }; });
   list.forEach(function (c) {
     const u = by[c.name] || (by[c.name] = { name: c.name, have: 0, used: 0, items: {} });
+    if (c.merged) return; // 합성 재료로 쓴 티켓은 제외
     if (c.used) { u.used++; return; }
     u.have++;
     u.items[c.rewardName] = (u.items[c.rewardName] || 0) + 1;
@@ -652,6 +699,7 @@ function requestCouponUse(name, code) {
     const idx = data.findIndex(function (r) { return String(r[0]) === String(code); });
     if (idx < 0 || String(data[idx][1]).trim() !== name) throw new Error('쿠폰을 찾을 수 없어요.');
     if (String(data[idx][7]).trim() === '사용') throw new Error('이미 사용 요청한 쿠폰이에요.');
+    if (String(data[idx][7]).trim() === '합성') throw new Error('합성 재료로 쓴 티켓이에요.');
     sh.getRange(idx + 2, 8, 1, 2).setValues([['사용', nowStr_()]]);
   });
   bumpRev_(name);
@@ -727,15 +775,15 @@ function userCoupons_(name) {
 }
 
 function couponObj_(r) {
-  const isGame = String(r[3]) === 'GAME';
+  const isGame = isGameCoupon_(r);
   let rw;
   if (isGame) rw = gameRewards_().filter(function (x) { return x.name === String(r[4]); })[0] || {};
   else rw = rewards_().filter(function (x) { return x.id === String(r[3]); })[0] || {};
   return {
     code: String(r[0]), name: String(r[1]), issuedAt: dateTime_(r[2]), rewardId: String(r[3]), rewardName: String(r[4]),
     desc: rw.desc || '', icon: isGame ? 'gift' : (rw.icon || 'ticket'), ym: isGame ? '' : month_(r[5]), cost: Number(r[6]) || 0,
-    used: String(r[7]).trim() === '사용', usedAt: dateTime_(r[8]),
-    game: isGame, grade: isGame ? String(r[9] || '노멀') : '',
+    used: String(r[7]).trim() === '사용', merged: String(r[7]).trim() === '합성', usedAt: dateTime_(r[8]),
+    game: isGame, synth: String(r[3]) === 'MERGE', grade: isGame ? String(r[9] || '노멀') : '',
   };
 }
 

@@ -463,4 +463,54 @@
   .req-t { color: var(--muted); font-size: .85em; }
   .req-rw { flex: 1; min-width: 50%; }
   .req-new { font-style: normal; font-size: .7em; color: #fff; background: var(--red); padding: 0 .3em; }
+
+  /* ───── v1.4.0 티켓 합성 ───── */
+  .stab { position: relative; }
+  .stab .nav-badge { position: absolute; top: .15em; right: .3em; left: auto; }
+  .sx-info { padding: .5em .6em; font-size: .85em; }
+  .sx-info p { margin: .4em 0 0; }
+  .sx-ladder { display: flex; align-items: center; justify-content: center; gap: .3em; flex-wrap: wrap; }
+  .sx-ladder .gb { font-size: .85em; }
+  .sx-arrow { color: var(--muted); font-size: .7em; }
+  .sx-row { display: flex; align-items: center; gap: .5em; padding: .45em .5em; margin: .3em .4em; }
+  .sx-row.ok { animation: hot 1s steps(2) infinite; }
+  .sx-ico { width: 2.2em; height: 2.2em; flex-shrink: 0; }
+  .sx-body { flex: 1; min-width: 0; }
+  .sx-n { color: var(--red); font-weight: bold; }
+  .sx-dots { display: flex; align-items: center; gap: .25em; margin-top: .2em; }
+  .sx-dots small { color: var(--muted); font-size: .72em; margin-left: .3em; }
+  .sx-dot { width: .8em; height: .8em; background: #c2c3c7; display: inline-block; }
+  .sx-dot.on { background: var(--blue); box-shadow: inset 0 0 0 2px #29366f; }
+  .sx-row .btn { flex-shrink: 0; margin: 0; }
+  .sx-big-arrow { margin: .1em 0; color: var(--blue); animation: blink 1s steps(2) infinite; }
+  .sx-pool { display: flex; flex-wrap: wrap; justify-content: center; gap: .25em; margin: .3em 0; }
+  .sx-pool span { font-size: .78em; background: #f4f4f4; box-shadow: inset 0 0 0 1px #c2c3c7; padding: .1em .4em; }
+  .sx-pool small { color: var(--blue); }
+
+  /* 합성 연출: 티켓 3장이 모여서 빛 구슬 → 폭발과 함께 결과 공개 */
+  .sx .fx-phase1 { display: flex; flex-direction: column; align-items: center; }
+  .sx.open .fx-phase1 { display: none; }
+  .sx-stage { position: relative; width: 12em; height: 12em; }
+  .sx-t { position: absolute; left: 50%; top: 50%; width: 3.6em; height: 3.6em; margin: -1.8em 0 0 -1.8em; padding: .4em; box-sizing: border-box;
+    background: var(--panel); box-shadow: 0 0 0 3px var(--ink), 0 0 0 5px var(--tc, #d6d6dc);
+    animation: sx-gather 2.1s steps(14) var(--d) both; }
+  .sx-t.g-normal { --tc: #d6d6dc; } .sx-t.g-rare { --tc: #73eff7; } .sx-t.g-epic { --tc: #c58bff; } .sx-t.g-legend { --tc: #ffcd75; }
+  @keyframes sx-gather {
+    0% { transform: translate(var(--x), var(--y)) scale(.3); opacity: 0; }
+    15% { transform: translate(var(--x), var(--y)) scale(1); opacity: 1; }
+    40% { transform: translate(var(--x), var(--y)) rotate(-12deg); }
+    50% { transform: translate(var(--x), var(--y)) rotate(12deg); }
+    60% { transform: translate(var(--x), var(--y)) rotate(-8deg); }
+    100% { transform: translate(0, 0) rotate(540deg) scale(.15); opacity: 0; }
+  }
+  .sx-orb { position: absolute; left: 50%; top: 50%; width: 2em; height: 2em; margin: -1em 0 0 -1em; background: #fff; opacity: 0;
+    box-shadow: 0 0 0 4px var(--gc), 0 0 24px 10px var(--gc); transform: rotate(45deg);
+    animation: sx-orb-in .4s steps(4) 1.9s forwards, sx-pulse .5s steps(2) 2.3s infinite; }
+  @keyframes sx-orb-in { from { opacity: 0; transform: rotate(45deg) scale(.2); } to { opacity: 1; transform: rotate(45deg) scale(1.4); } }
+  @keyframes sx-pulse { 0% { transform: rotate(45deg) scale(1.4); } 100% { transform: rotate(135deg) scale(1.9); } }
+  .sx-msg { font-size: 1.2em; margin: .6em 0 .3em; }
+  .sx-bar { width: 10em; height: .7em; background: #222034; box-shadow: 0 0 0 2px #fff; }
+  .sx-bar i { display: block; height: 100%; width: 0; background: var(--gc); animation: sx-fill 2.6s steps(13) forwards; }
+  @keyframes sx-fill { to { width: 100%; } }
+  .sx.open .fx-card { animation: pop .35s steps(4) .15s both; }
 </style>
